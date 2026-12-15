@@ -27,7 +27,54 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # iOS's side of the GPU path: the Metal bundle, which only a Mac's Xcode builds
+  # (scripts/build-gpu.sh bundle: xcrun, the iOS SDK and clang). The hosted macOS images carry
+  # Xcode 26 and the iOS 26 SDK - there is no Xcode 27 image to ask for, and the bundle's
+  # deployment target follows the SDK's version here (IOS_MIN, 26 by default below): a
+  # deployment target is a floor for the guest, not a ceiling, so a bundle built against the
+  # 26 SDK loads in a 27 guest. A failure here does not end the run: the Linux job below then
+  # packs no bundle, and names the package -cpu.
+  bundle:
+    runs-on: macos-26
+    continue-on-error: true
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - name: Xcode
+        run: |
+          sw_vers
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-version
+          xcrun --sdk iphoneos --show-sdk-path
+      - uses: actions/cache@v6
+        id: bundle
+        with:
+          path: build/gpu/bundle/reims-graphics.bundle
+          key: bundle-xcode-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/bundle/**', 'gpu/env.sh', 'scripts/build-gpu.sh') }}
+      - name: Metal bundle
+        if: steps.bundle.outputs.cache-hit != 'true'
+        run: |
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS SDK $SDK: the bundle's deployment target $SDK"
+          scripts/gpu-sources.sh reims-vgpu
+          IOS_MIN="$SDK" JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle
+      # One archive: an artifact's files lose their modes, and the bundle's executable needs its.
+      - name: Pack
+        run: |
+          mkdir -p build/ios
+          tar -cf build/ios/gpu-bundle.tar -C build/gpu bundle/reims-graphics.bundle
+          tar -tvf build/ios/gpu-bundle.tar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gpu-bundle
+          path: build/ios/gpu-bundle.tar
+          retention-days: 1
+          if-no-files-found: error
+
   build:
+    needs: bundle
+    # A skipped or failed bundle still builds the CPU package.
+    if: always() && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -172,6 +219,23 @@ jobs:
           path: build/gpu/driver
           key: ${{ steps.driver.outputs.cache-primary-key }}
 
+      - name: iOS side of the GPU path
+        continue-on-error: true
+        uses: actions/download-artifact@v7
+        with:
+          name: gpu-bundle
+          path: build/ios
+
+      - name: Unpack the Metal bundle
+        run: |
+          if [ -f build/ios/gpu-bundle.tar ]; then
+            mkdir -p build/gpu
+            tar -xf build/ios/gpu-bundle.tar -C build/gpu
+            ls -l build/gpu/bundle/reims-graphics.bundle
+          else
+            echo "::warning::no gpu-bundle: the Metal bundle was not built, the package draws on the CPU"
+          fi
+
       - name: Signing key
         id: key
         env:
@@ -211,7 +275,8 @@ jobs:
           # iOS's Metal bundle, and the bundle needs the iOS SDK this runner has not. A
           # package with half of either fails here; one that is whole but has no bundle is
           # named -cpu, so that it is never taken for a package that draws on the GPU.
-          python3 scripts/check-apk-gpu.py --apk "out/$NAME.apk" --expect cpu | tee build/gpu-check.log
+          if [ -d build/gpu/bundle/reims-graphics.bundle ]; then EXPECT=gpu; else EXPECT=cpu; fi
+          python3 scripts/check-apk-gpu.py --apk "out/$NAME.apk" --expect "$EXPECT" | tee build/gpu-check.log
           STATE=$(sed -n 's/^  state         : //p' build/gpu-check.log)
           if [ "$STATE" != complete ]; then
             echo "::warning::$NAME has no GPU path it can use ($STATE): the Metal bundle is built with the iOS SDK, which this runner has not. The package draws on the CPU and is named $NAME-cpu."
