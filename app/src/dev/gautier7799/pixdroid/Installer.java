@@ -38,7 +38,7 @@ import java.util.zip.ZipInputStream;
 /**
  * Puts IPA files into iOS (InstallActivity hands them to MainActivity, which calls this).
  * The app's part is unpacking: an IPA's Payload/ goes into iOS's inbox,
- * /private/var/mobile/Media/PixdroidInbox/NAME (written as NAME.part, renamed when whole), and
+ * /private/var/mobile/Media/iDroidInbox/NAME (GuestPaths.INBOX; written as NAME.part, renamed when whole), and
  * a byte into the FIFO .wake there wakes the installer daemon in iOS
  * (guest/installer/idroid-installd.m), which installs it: the Android history reads the job receipt. While iOS is not running nobody reads the FIFO: the daemon
  * looks into the inbox when it starts.
