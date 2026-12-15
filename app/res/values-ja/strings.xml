@@ -156,7 +156,7 @@
     <string name="helper_install_pad">iPad で共有された IPA・TIPA ファイルを開くために Pixdroid アシスタントをインストールしますか？</string>
     <string name="helper_remove_pad">Pixdroid アシスタントと iPad 用の共有拡張機能をアンインストールしますか？</string>
     <string name="helper_unavailable">このビルドには Pixdroid アシスタントが含まれていません。</string>
-    <string name="helper_install_confirm">iOS に Pixdroid アシスタントをインストールしますか？従来の Pixdroid Clip を置き換えます。</string>
+    <string name="helper_install_confirm">iOS に Pixdroid アシスタントをインストールしますか？従来の iDroid Clip を置き換えます。</string>
     <string name="helper_remove_confirm">Pixdroid アシスタントをアンインストールしますか？クリップボード転送と iOS 共有拡張機能も削除されます。</string>
     <string name="helper_install">インストール</string>
     <string name="helper_update">アシスタントを更新</string>

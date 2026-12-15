@@ -145,7 +145,7 @@
     <string name="helper_install_pad">在 iPad 中安裝 Pixdroid 助手，以便從分享選單安裝 IPA、TIPA 檔案？</string>
     <string name="helper_remove_pad">是否解除安裝 Pixdroid 助手及其 iPad 分享擴充套件？</string>
     <string name="helper_unavailable">此版本未包含 Pixdroid 助手。</string>
-    <string name="helper_install_confirm">在 iOS 中安裝 Pixdroid 助手？助手會替代原有的 Pixdroid Clip。</string>
+    <string name="helper_install_confirm">在 iOS 中安裝 Pixdroid 助手？助手會替代原有的 iDroid Clip。</string>
     <string name="helper_remove_confirm">是否解除安裝 Pixdroid 助手？解除安裝後將無法從 iOS 分享安裝包或傳遞剪貼簿文字。</string>
     <string name="helper_install">安裝</string>
     <string name="helper_update">更新助手</string>
