@@ -16,7 +16,7 @@ final class BootAnimation {
     /** Seconds after which the story has been told; from then on the picture only idles. */
     static final float INTRO = 2.6f;
     /** The mark's width and how far it reaches above and below the origin. */
-    static final float WIDTH = 232, TOP = -150, BOTTOM = 74;
+    static final float WIDTH = 140, TOP = -108, BOTTOM = 32;
 
     private static final int WHITE = 0xFFF5F5F7, GREEN = 0xFF3DDC84;
 
