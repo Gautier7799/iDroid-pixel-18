@@ -1,0 +1,17 @@
+name: Probe macOS
+
+on:
+  push:
+    branches: [probe/macos]
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-26
+    timeout-minutes: 10
+    steps:
+      - run: xcodebuild -version
+      - run: ls /Applications | grep -i xcode || true
+      - run: xcrun --sdk iphoneos --show-sdk-version
