@@ -190,7 +190,7 @@ jobs:
       - name: APK
         id: apk
         env:
-          VERSION_NAME: ${{ inputs.version }}
+          VERSION_NAME: ${{ inputs.version || '1.0-pixel8' }}
         run: |
           scripts/build-apk.sh | tee build/apk.log
           # This runner has no Xcode: the parts only it builds are listed, and the APK is

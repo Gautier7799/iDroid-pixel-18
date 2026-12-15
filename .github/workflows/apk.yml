@@ -325,7 +325,7 @@ jobs:
       - name: APK
         id: apk
         env:
-          VERSION_NAME: ${{ inputs.version }}
+          VERSION_NAME: ${{ inputs.version || '1.0-pixel8' }}
         run: |
           scripts/build-apk.sh | tee build/apk.log
           # Every part is in it: build-apk.sh only warns about a missing one.
