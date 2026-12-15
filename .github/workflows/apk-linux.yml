@@ -57,7 +57,25 @@ jobs:
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "iOS SDK $SDK: the bundle's deployment target $SDK"
           scripts/gpu-sources.sh reims-vgpu
-          IOS_MIN="$SDK" JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle
+          IOS_MIN="$SDK" JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle || {
+            # The compiler's own words, with their context: the build writes one log a unit.
+            for f in build/gpu/bundle/obj/*.log; do
+              grep -q ' error: ' "$f" || continue
+              echo "=== $f"
+              grep -n -B3 -A9 ' error: ' "$f"
+            done
+            exit 1
+          }
+      # The unit logs, kept when the build fails: a compiler error is the only evidence of why.
+      - name: Compile logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bundle-compile-logs
+          path: |
+            build/gpu/bundle/obj/*.log
+            build/gpu/bundle/obj/status.txt
+          retention-days: 3
       # One archive: an artifact's files lose their modes, and the bundle's executable needs its.
       - name: Pack
         run: |
