@@ -5,6 +5,10 @@
 name: APK (Linux)
 
 on:
+  # workflow_dispatch only reaches a workflow that is on the default branch, and this fork's
+  # default branch is upstream's: a push to the edition's branch is what starts it here.
+  push:
+    branches: [pixel8-edition]
   workflow_dispatch:
     inputs:
       version:
