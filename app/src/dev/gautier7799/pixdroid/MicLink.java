@@ -196,6 +196,7 @@ final class MicLink {
             byte[] data = new byte[lead * 2];
             int fade = 0;
             long last = 0, nextCheck = 0;
+            int empty = 0;  // 连续读到空数据的次数（MicPacing）
             while (worker == Thread.currentThread()) {
                 if (last == 0) {
                     // 空闲时只等待请求或失焦。
@@ -242,9 +243,11 @@ final class MicLink {
                 }
                 if (n < 0) throw new IOException("AudioRecord read failed: " + n);
                 if (n == 0) {
-                    Thread.sleep(5);
+                    // 无声时按 MicPacing 逐步退避：短休整不拖慢语音间隙，长休整让空闲不再每秒唤醒 200 次。
+                    Thread.sleep(MicPacing.restMs(++empty));
                     continue;
                 }
+                empty = 0;
                 // 首批有效数据与 10 ms 静音一起写入，避免设备预热时提前耗尽缓冲。
                 // 前 48 帧淡入。前半段始终留空，后半段只写本次采集到的帧。
                 for (int i = 0; i < n; i++) {
