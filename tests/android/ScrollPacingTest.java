@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
-package dev.idroid.panel;
+package dev.gautier7799.pixdroid;
 
 public final class ScrollPacingTest {
     public static void main(String[] args) {

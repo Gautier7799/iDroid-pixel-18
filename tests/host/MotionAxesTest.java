@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package dev.idroid.panel;
+package dev.gautier7799.pixdroid;
 
 /**
  * Host JVM unit tests for MotionAxes display-rotation remapping (vectors, quaternions,
