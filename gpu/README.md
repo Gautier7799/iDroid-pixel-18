@@ -107,8 +107,17 @@ bison, glslangValidator and CMake; `TURNIP=FILE` takes a `libvulkan_freedreno.so
 with `TURNIP_NOTICES=FILE`, its notices (its Mesa, and the copyright notices and terms of what is
 built into it).
 
+The package's two ends are built by different tools, and `build-apk.sh` packs each where
+it was built: the host, its library and the adapter on Linux; the Metal bundle with the iOS
+SDK. A runner without Xcode therefore carries the host and no bundle, which the app refuses
+(no host starts without one) - and the build says which it lacks instead of dropping both.
+`scripts/check-apk-gpu.py` reads the package itself for that: `--expect gpu` fails a package
+that cannot draw on the GPU, `--expect cpu` fails only a half-set (half a host, a bundle with
+no host, a bundle with no program). The APK workflows run it; the Linux one names the package
+`-cpu` when it is not complete.
+
 Where the host does not start (no GPU the library takes, a package built without
-`build/gpu`), the app boots iOS on the CPU as before. An empty file `no-gpu` in the
+`build/gpu`, a package with no bundle), the app boots iOS on the CPU as before. An empty file `no-gpu` in the
 app's `files` directory does the same on purpose. The host's log is `files/gpu-host.log`.
 
 ```sh

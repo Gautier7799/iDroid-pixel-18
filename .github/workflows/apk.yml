@@ -337,6 +337,9 @@ jobs:
           (cd out && sha256sum "$NAME.apk" | tee "$NAME.apk.sha256")
           echo "NAME=$NAME" >> "$GITHUB_ENV"
 
+      - name: GPU in the package
+        run: python3 scripts/check-apk-gpu.py --apk "out/$NAME.apk" --expect gpu
+
       - name: GPU driver selection
         run: |
           CP="build/apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"

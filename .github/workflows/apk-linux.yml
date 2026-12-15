@@ -194,15 +194,32 @@ jobs:
         run: |
           scripts/build-apk.sh | tee build/apk.log
           # This runner has no Xcode: the parts only it builds are listed, and the APK is
-          # still made (the app draws on the GPU, with no camera, speaker, IPA installer,
-          # DNS bridge or location daemon inside iOS).
-          grep '^build-apk.sh: no' build/apk.log || true
+          # still made - the GPU host, its library and the Vulkan adapter, but no Metal
+          # bundle, so the app draws on the CPU; and no camera, speaker, IPA installer, DNS
+          # bridge or location daemon inside iOS.
+          grep -E '^build-apk.sh: (no build/gpu|gpu )' build/apk.log || true
           echo "version=$(sed -n 's/^build-apk.sh: version \([^ ]*\) .*/\1/p' build/apk.log)" >> "$GITHUB_OUTPUT"
           NAME=Pixdroid-${GITHUB_REF_NAME//\//-}
           [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=Pixdroid-$(git rev-parse --short HEAD)
           mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"
           (cd out && sha256sum "$NAME.apk" | tee "$NAME.apk.sha256")
           echo "NAME=$NAME" >> "$GITHUB_ENV"
+
+      - name: GPU in the package
+        run: |
+          # Read the package, not the log: the GPU path needs the host's three programs and
+          # iOS's Metal bundle, and the bundle needs the iOS SDK this runner has not. A
+          # package with half of either fails here; one that is whole but has no bundle is
+          # named -cpu, so that it is never taken for a package that draws on the GPU.
+          python3 scripts/check-apk-gpu.py --apk "out/$NAME.apk" --expect cpu | tee build/gpu-check.log
+          STATE=$(sed -n 's/^  state         : //p' build/gpu-check.log)
+          if [ "$STATE" != complete ]; then
+            echo "::warning::$NAME has no GPU path it can use ($STATE): the Metal bundle is built with the iOS SDK, which this runner has not. The package draws on the CPU and is named $NAME-cpu."
+            mv "out/$NAME.apk" "out/$NAME-cpu.apk"
+            rm -f "out/$NAME.apk.sha256"
+            (cd out && sha256sum "$NAME-cpu.apk" | tee "$NAME-cpu.apk.sha256")
+            echo "NAME=$NAME-cpu" >> "$GITHUB_ENV"
+          fi
 
       - name: GPU driver selection
         run: |

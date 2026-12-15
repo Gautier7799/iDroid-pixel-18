@@ -60,46 +60,54 @@ CC="$NDK/toolchains/llvm/prebuilt/$(ls "$NDK/toolchains/llvm/prebuilt" | head -1
   -landroid -lnativewindow -llog -ldl
 "$CC" -O2 -Wall -Wextra -fPIE -pie -o "$O/lib/arm64-v8a/libidroidrelay.so" tools/display-relay.c
 (cd "$O" && zip -q base.apk lib/arm64-v8a/libikernel.so lib/arm64-v8a/libidroidpanel.so lib/arm64-v8a/libidroidrelay.so)
-# Hardware rendering, where it is built (scripts/build-gpu.sh; gpu/README.md): the GPU's
-# host, its library and the library's compile helper, programs named as libraries like
-# ikernel, without their debug information; and iOS's side, the Metal bundle, as assets
-# the app puts into the root (app/src/.../Gpu.java).
-if [ -f build/gpu/host/bin/gpu-host ] && { [ -d build/gpu/bundle/reims-graphics.bundle ] || [ -d build/gpu/bundle-mac/reims-graphics.bundle ]; }; then
+# Hardware rendering, where it is built (scripts/build-gpu.sh; gpu/README.md). The app needs
+# both ends: the host's three programs, as native libraries, and iOS's Metal bundle among the
+# assets - Gpu.java starts no host without the bundle, and installs it into the root. The two
+# are built by different tools on different machines: the host, its library and the Vulkan
+# adapter on Linux, the bundle with the iOS SDK. So each is packaged where it was built, and a
+# package that lacks one says which: a runner without Xcode carries the host and no bundle,
+# rather than dropping both and reporting "no build/gpu" over a host it had just built.
+GPU_HOST=no; GPU_BUNDLE=no; GPU_DRIVER=no
+if [ -f build/gpu/host/bin/gpu-host ] && [ -f build/gpu/host/lib/libreims_vgpu.so ] \
+        && [ -f build/gpu/host/bin/reims-vgpu-compile ]; then
   STRIP="$(dirname "$CC")/llvm-strip"
   "$STRIP" -o "$O/lib/arm64-v8a/libgpuhost.so" build/gpu/host/bin/gpu-host
   "$STRIP" -o "$O/lib/arm64-v8a/libreims_vgpu.so" build/gpu/host/lib/libreims_vgpu.so
   "$STRIP" -o "$O/lib/arm64-v8a/libreims_vgpu_compile.so" build/gpu/host/bin/reims-vgpu-compile
-  GPU_ASSETS=""
-  if [ -d build/gpu/bundle/reims-graphics.bundle ]; then
-    mkdir -p "$O/assets/gpu"
-    cp -R build/gpu/bundle/reims-graphics.bundle "$O/assets/gpu/"
-    GPU_ASSETS="$GPU_ASSETS assets/gpu"
-  fi
-  # The watch's (build-gpu.sh bundle), where it is built.
-  if [ -d build/gpu/bundle-watch/reims-graphics.bundle ]; then
-    mkdir -p "$O/assets/gpu-watch"
-    cp -R build/gpu/bundle-watch/reims-graphics.bundle "$O/assets/gpu-watch/"
-    GPU_ASSETS="$GPU_ASSETS assets/gpu-watch"
-  fi
-  # macOS Metal bundle (Contents/MacOS layout), where it is built.
-  if [ -d build/gpu/bundle-mac/reims-graphics.bundle ]; then
-    mkdir -p "$O/assets/gpu-mac"
-    cp -R build/gpu/bundle-mac/reims-graphics.bundle "$O/assets/gpu-mac/"
-    GPU_ASSETS="$GPU_ASSETS assets/gpu-mac"
-  fi
-  (cd "$O" && zip -q -r base.apk lib/arm64-v8a/libgpuhost.so lib/arm64-v8a/libreims_vgpu.so \
-    lib/arm64-v8a/libreims_vgpu_compile.so $GPU_ASSETS)
-  # The Vulkan adapter works with the system driver even in builds without Mesa.
-  if [ -f build/gpu/driver/libidroid_vulkan.so ]; then
-    cp build/gpu/driver/*.so "$O/lib/arm64-v8a/"
-    DRIVER_LIBS="$(cd build/gpu/driver && ls *.so | sed 's|^|lib/arm64-v8a/|')"
-    (cd "$O" && zip -q base.apk $DRIVER_LIBS)
-  else
-    echo "build-apk.sh: no build/gpu/driver: no Vulkan adapter or bundled Mesa driver"
-  fi
+  (cd "$O" && zip -q base.apk lib/arm64-v8a/libgpuhost.so lib/arm64-v8a/libreims_vgpu.so \
+    lib/arm64-v8a/libreims_vgpu_compile.so)
+  GPU_HOST=yes
 else
-  echo "build-apk.sh: no build/gpu: the app will draw on the CPU"
+  echo "build-apk.sh: no build/gpu/host: no GPU host, so the app draws on the CPU"
 fi
+# The Vulkan adapter and Turnip, or the adapter alone (scripts/build-gpu.sh driver, shim): the
+# host's, so only a package that carries the host can use them.
+if [ "$GPU_HOST" = yes ] && [ -f build/gpu/driver/libidroid_vulkan.so ]; then
+  cp build/gpu/driver/*.so "$O/lib/arm64-v8a/"
+  DRIVER_LIBS="$(cd build/gpu/driver && ls *.so | sed 's|^|lib/arm64-v8a/|')"
+  (cd "$O" && zip -q base.apk $DRIVER_LIBS)
+  GPU_DRIVER=yes
+else
+  echo "build-apk.sh: no build/gpu/driver: no Vulkan adapter or bundled Mesa driver"
+fi
+# iOS's side: the phone's bundle, the watch's, and macOS's (Contents/MacOS layout), where each
+# was built (scripts/build-gpu.sh bundle).
+GPU_ASSETS=""
+for pair in bundle:assets/gpu bundle-watch:assets/gpu-watch bundle-mac:assets/gpu-mac; do
+  src="build/gpu/${pair%%:*}/reims-graphics.bundle"
+  dst="${pair#*:}"
+  if [ -d "$src" ]; then
+    mkdir -p "$O/$dst"
+    cp -R "$src" "$O/$dst/"
+    GPU_ASSETS="$GPU_ASSETS $dst"
+    [ "$dst" = assets/gpu ] && GPU_BUNDLE=yes
+  fi
+done
+if [ -n "$GPU_ASSETS" ]; then (cd "$O" && zip -q -r base.apk $GPU_ASSETS); fi
+if [ "$GPU_BUNDLE" != yes ]; then
+  echo "build-apk.sh: no build/gpu/bundle: no Metal bundle for iOS, so the app draws on the CPU (needs the iOS SDK)"
+fi
+echo "build-apk.sh: gpu host=$GPU_HOST bundle=$GPU_BUNDLE driver=$GPU_DRIVER"
 # The firmware's preparation on the device (tools/fwprep, Go with cgo for LZFSE): what the
 # app's first-run guide runs after the download (app/src/.../FirmwareInstall.java).
 if command -v go >/dev/null; then
