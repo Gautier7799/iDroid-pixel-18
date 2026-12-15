@@ -32,7 +32,8 @@ final class GuestFiles {
     static void install(Context c, File root, boolean enableCamera) {
         Device device = Device.current(c);
         if (device == Device.MAC) {
-            copy(c, "assets/audio-mac/PixdroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/PixdroidAudio.driver"));
+            copy(c, "assets/audio-mac/" + GuestPaths.AUDIO_DRIVER + "/",
+                    new File(root, "Library/Audio/Plug-Ins/HAL/" + GuestPaths.AUDIO_DRIVER));
             copy(c, "assets/daemons-mac/", new File(root, "usr/libexec"));
             daemonJobs(c, root);
             timeZone(root, device);
@@ -47,7 +48,8 @@ final class GuestFiles {
             return;
         }
         if (device == Device.PHONE) MicLink.prepare(c, root.getParentFile());
-        copy(c, "assets/audio/PixdroidAudio.driver/", new File(root, "Library/Audio/Plug-Ins/HAL/PixdroidAudio.driver"));
+        copy(c, "assets/audio/" + GuestPaths.AUDIO_DRIVER + "/",
+                new File(root, "Library/Audio/Plug-Ins/HAL/" + GuestPaths.AUDIO_DRIVER));
         copy(c, "assets/daemons/", new File(root, "usr/libexec"));
         daemonJobs(c, root);
         shallowFramebuffer(root);

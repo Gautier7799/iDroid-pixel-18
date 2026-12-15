@@ -26,10 +26,10 @@ final class InstallJobs {
 
     InstallJobs(File home) {
         this.home = home;
-        inbox = new File(home, "root/private/var/mobile/Media/PixdroidInbox");
-        shares = new File(inbox.getParentFile(), "PixdroidShare");
+        inbox = new File(home, GuestPaths.INBOX);
+        shares = new File(inbox.getParentFile(), GuestPaths.SHARE);
         pendingShares = new File(home, "pending-shares");
-        transactions = new File(home, "root/private/var/mobile/Library/PixdroidInstallTransactions");
+        transactions = new File(home, GuestPaths.TRANSACTIONS);
         jobs = new File(home, "root/private/var/idroid/install-jobs");
         results = new File(inbox, ".results");
     }
