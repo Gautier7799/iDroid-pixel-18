@@ -211,6 +211,15 @@ jobs:
           javac --release 8 -Xlint:-options -cp "$CP" -d build/gpu-tests tests/android/GpuDriverTest.java
           java -cp "build/gpu-tests:$CP" dev.gautier7799.pixdroid.GpuDriverTest
 
+      - name: Frame and microphone pacing tests
+        run: |
+          CP="build/apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"
+          mkdir -p build/host-tests
+          javac --release 8 -Xlint:-options -cp "$CP" -d build/host-tests \
+            tests/android/FrameClockTest.java tests/android/MicPacingTest.java
+          java -cp "build/host-tests:$CP" dev.gautier7799.pixdroid.FrameClockTest
+          java -cp "build/host-tests:$CP" dev.gautier7799.pixdroid.MicPacingTest
+
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.NAME }}

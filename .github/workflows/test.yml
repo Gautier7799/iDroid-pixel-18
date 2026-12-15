@@ -170,6 +170,8 @@ jobs:
             app/src/dev/gautier7799/pixdroid/PosterCache.java tests/android/PosterCacheTest.java \
             app/src/dev/gautier7799/pixdroid/MacDesktop.java tests/android/MacDesktopTest.java \
             app/src/dev/gautier7799/pixdroid/ScrollPacing.java tests/android/ScrollPacingTest.java \
+            app/src/dev/gautier7799/pixdroid/FrameClock.java tests/android/FrameClockTest.java \
+            app/src/dev/gautier7799/pixdroid/MicPacing.java tests/android/MicPacingTest.java \
             app/src/dev/gautier7799/pixdroid/MacKeyMap.java tests/android/MacKeyMapTest.java \
             app/src/dev/gautier7799/pixdroid/ExternalTrackpad.java tests/android/ExternalTrackpadTest.java \
             app/src/dev/gautier7799/pixdroid/AvcProtocol.java tests/android/AvcProtocolTest.java \
@@ -192,7 +194,8 @@ jobs:
             app/src/dev/gautier7799/pixdroid/HapticDetector.java tests/android/HapticDetectorTest.java \
             app/src/dev/gautier7799/pixdroid/NetworkReport.java tests/android/NetworkReportTest.java \
             app/src/dev/gautier7799/pixdroid/NetworkSummary.java tests/host/NetworkSummaryTest.java
-          for cls in PhoneDisplayTest PosterCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
+          for cls in PhoneDisplayTest PosterCacheTest MacDesktopTest ScrollPacingTest FrameClockTest \
+                     MicPacingTest MacKeyMapTest \
                      ExternalTrackpadTest AvcProtocolTest TorchLinkTest FirmwareChunkLogTest IpaSpaceTest IpaPayloadTest \
                      InstallJobsTest MotionAxesTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest \
                      OrientationLockSyncTest IosFileTreeTest FirmwareStagingTest AppCrashesTest \
