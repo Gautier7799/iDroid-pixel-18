@@ -19,6 +19,7 @@ runs:
         xcodebuild -version
         SDK=$(xcrun --sdk iphoneos --show-sdk-version)
         echo "iOS SDK $SDK"
+        case "$SDK" in 27.*) ;; *) echo "::error::iOS 27 SDK required; found $SDK"; exit 1;; esac
         echo "IOS_SDK=$SDK" >> "$GITHUB_ENV"
         echo "XCODE_VERSION=$(xcodebuild -version | sed -n 's/^Xcode //p')" >> "$GITHUB_ENV"
     - name: Metal bundle
@@ -46,6 +47,7 @@ runs:
     # What the bundle is and where it was made, beside it: the package's build compares the
     # program it packs against this record, and the package itself afterwards.
     - name: Provenance
+      shell: bash
       env:
         SOURCES_LOCK_SHA256: ${{ hashFiles('gpu/sources.lock') }}
       run: |
