@@ -277,6 +277,7 @@ public final class SettingsActivity extends Activity {
         title.setText(R.string.settings_title);
         LinearLayout g = group(null);
         updateDetail = row(g, getString(R.string.settings_update), getString(R.string.settings_version, version()), v -> checkUpdate());
+        row(g, getString(R.string.updater_title), getString(R.string.updater_idle, version()), v -> Updater.open(this));
         if (checking) updateDetail.setText(R.string.update_checking);
         ui.switchRow(g, getString(R.string.settings_beta), getString(R.string.settings_beta_detail), UpdateCheck.beta(this),
                 (button, checked) -> {
