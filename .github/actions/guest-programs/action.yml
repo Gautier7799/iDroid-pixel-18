@@ -1,0 +1,43 @@
+# What only a Mac makes: the installer's transaction tests against macOS's Foundation, the guest's
+# programs against the iOS SDK (scripts/build-guest.sh), and the ABI records against this Mac's own
+# XNU. One definition for the attempts test.yml makes at it: a job no runner picks up is cancelled
+# at fifteen minutes (2026-12-16: two attempts, 15m01s and 15m02s in the queue, runner_name empty,
+# while every Linux job of the same run had one).
+name: Guest programs
+description: The installer's tests, the guest's programs and their ABI records, on a Mac
+
+runs:
+  using: composite
+  steps:
+    - name: Xcode
+      shell: bash
+      run: |
+        if [ ! -d "/Applications/Xcode_${XCODE_VERSION}.app" ]; then
+          echo "no Xcode ${XCODE_VERSION} on this image: $(ls -d /Applications/Xcode*.app | tr '\n' ' ')" >&2
+          exit 1
+        fi
+        echo "DEVELOPER_DIR=/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer" >> "$GITHUB_ENV"
+    - name: Installer transaction tests (macOS)
+      shell: bash
+      run: |
+        mkdir -p build/host
+        xcrun --sdk macosx clang -Wall -fobjc-arc -framework Foundation \
+          tests/guest/installtxn.m -o build/host/install-transaction
+        build/host/install-transaction
+    - name: Guest tests (arm64e, iOS SDK)
+      shell: bash
+      run: |
+        scripts/build-guest.sh
+        rm -rf build/guest/*.dSYM
+    # The same ABI tests on this Mac's own XNU: the kept records have to be what it answers.
+    - name: ABI tests on XNU
+      shell: bash
+      run: |
+        sw_vers -productVersion; uname -m
+        scripts/test-abi.sh xnu
+    - uses: actions/upload-artifact@v7
+      with:
+        name: guest
+        path: build/guest/
+        if-no-files-found: error
+        overwrite: true
