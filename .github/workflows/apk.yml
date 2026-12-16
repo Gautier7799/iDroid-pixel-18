@@ -14,7 +14,9 @@
 # does (the GPU library with the metallibs committed in reims-vgpu's working copy, gpu/README.md),
 # takes what `ios` made, and packs the APK.
 #
-# The Macs are few and every run waited for one, so what `ios` makes is kept (a cache) under a
+# The Macs are few and every run waited for one - and a job the pool has no runner for is
+# cancelled at fifteen minutes, which is why the bundles also have a workflow of their own
+# (bundle-macos.yml, whose artifact the Linux-only APK takes) - so what `ios` makes is kept under a
 # key of all it is made from: guest/, the scripts that build it, the sources the bundles are made
 # of (the pins, reims-vgpu's patches and gpu/bundle), and this file, which names the Xcode.
 # `ios-kept` looks for it on a Linux runner, and where it is there (most changes touch none of
