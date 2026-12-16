@@ -141,7 +141,10 @@ Run automatically by `run.sh`, `boot.sh`, and `demo.sh`, `scripts/prepare-data.s
 and the sparse APFS image at `/dev/disk0s1` formatted by the firmware's `newfs_apfs`).
 
 By default `fwprep data` disables the lock screen via SpringBoard's `SBDontLockEver` managed
-preference. Set `IDROID_LOCKSCREEN=1` in the environment to keep the lock screen enabled.
+preference. Set `IDROID_LOCKSCREEN=1` in the environment to keep the lock screen enabled, and
+`fwprep install -lockscreen` to have the install path write it so; the app's own switch (iPhone
+lock screen, on by default) passes that flag and rewrites the preference at every boot
+(GuestLockScreen.java), so a Data volume made before follows it too.
 In both modes `SBDisallowGlassTime` keeps the clock readable in Notification Centre and on
 the lock screen by using SpringBoard's plain digits.
 

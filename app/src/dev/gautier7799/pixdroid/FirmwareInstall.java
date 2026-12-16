@@ -124,7 +124,8 @@ final class FirmwareInstall {
             // The phone's lock screen, as the setting has it: `fwprep data` writes SpringBoard's
             // SBDontLockEver into the volume it makes, and the app sets it again at every boot
             // (GuestLockScreen) for a volume that was made before.
-            if (device != Device.MAC && GuestLockScreen.enabled(context)) b.command().add("-lockscreen");
+            if (device != Device.MAC && context.getSharedPreferences("panel", Context.MODE_PRIVATE)
+                    .getBoolean(GuestLockScreen.ENABLED, true)) b.command().add("-lockscreen");
             if (fd != null) {
                 try { Os.lseek(fd.getFileDescriptor(), 0, OsConstants.SEEK_SET); }
                 catch (android.system.ErrnoException e) { throw new IOException("Select a local, seekable IPSW file", e); }

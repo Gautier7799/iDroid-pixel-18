@@ -38,7 +38,8 @@ jobs:
     uses: ./.github/workflows/build-gpu-bundle.yml
   bundle-retry:
     needs: bundle
-    if: ${{ !cancelled() && (needs.bundle.result == 'cancelled' || needs.bundle.result == 'failure') }}
+    # always(), or the needs it reads would be gated by the success() GitHub implies otherwise.
+    if: ${{ always() && (needs.bundle.result == 'cancelled' || needs.bundle.result == 'failure') }}
     uses: ./.github/workflows/build-gpu-bundle.yml
   build:
     needs: [bundle, bundle-retry]
