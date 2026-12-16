@@ -33,6 +33,9 @@
 # installer's headers that one of them includes, the scripts that build and compare them,
 # and XCODE_VERSION. `guest-kept` looks for it on a Linux runner, and where it is there (most
 # changes touch none of that) `guest-build` is skipped and `guest` takes the kept programs.
+# A Mac that never comes is what the cache cannot cover: a job no runner picks up is cancelled
+# at fifteen minutes, so the first build after a change of those sources has two more attempts
+# (guest-build-retry, guest-build-retry-2) before the run gives up.
 #
 # When kernel sources change, `guest` also compares this ikernel with the one of the base (a
 # pull request's target branch; the commit before, on main) by the guest's timings of its
@@ -424,37 +427,50 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Xcode
-        run: |
-          echo "DEVELOPER_DIR=/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer" >> "$GITHUB_ENV"
-      - name: Installer transaction tests (macOS)
-        run: |
-          mkdir -p build/host
-          xcrun --sdk macosx clang -Wall -fobjc-arc -framework Foundation \
-            tests/guest/installtxn.m -o build/host/install-transaction
-          build/host/install-transaction
-      - name: Guest tests (arm64e, iOS SDK)
-        run: |
-          scripts/build-guest.sh
-          rm -rf build/guest/*.dSYM
-      # The same ABI tests on this Mac's own XNU: the kept records have to be what it answers.
-      - name: ABI tests on XNU
-        run: |
-          sw_vers -productVersion; uname -m
-          scripts/test-abi.sh xnu
-      - uses: actions/upload-artifact@v7
-        with:
-          name: guest
-          path: build/guest/
-          if-no-files-found: error
+      - uses: ./.github/actions/guest-programs
+
+  # The Macs are few, and a job no runner picks up is cancelled at fifteen minutes: on
+  # 2026-12-16 the first two attempts spent 15m01s and 15m02s in the queue with no runner named,
+  # while every Linux job of the same run had one within seconds, and `guest` was skipped both
+  # times. Two more attempts cost a place in the queue each and end the need for a Mac once one
+  # of them runs: `guest` keeps build/guest under a key of the sources it is made from, so
+  # `guest-kept` finds it from the next run on. They are attempts, not an amnesty - if all three
+  # end cancelled or failed, the run is not green and `guest` does not run.
+  guest-build-retry:
+    needs: [plan, guest-kept, guest-build]
+    if: >-
+      !cancelled() && needs.plan.outputs.guest == 'true'
+      && needs.guest-kept.outputs.hit != 'true'
+      && (needs.guest-build.result == 'cancelled' || needs.guest-build.result == 'failure')
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/guest-programs
+
+  guest-build-retry-2:
+    needs: [plan, guest-kept, guest-build-retry]
+    if: >-
+      !cancelled() && needs.plan.outputs.guest == 'true'
+      && needs.guest-kept.outputs.hit != 'true'
+      && (needs.guest-build-retry.result == 'cancelled'
+          || needs.guest-build-retry.result == 'failure')
+    runs-on: macos-26
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/guest-programs
 
   guest:
-    needs: [plan, build-ikernel, guest-kept, guest-build]
-    # guest-build skipped is the kept programs found; without this a skipped need skips this.
+    needs: [plan, build-ikernel, guest-kept, guest-build, guest-build-retry, guest-build-retry-2]
+    # guest-build skipped is the kept programs found, and an attempt that ran is the programs
+    # the first could not make; without this a skipped need skips this.
     if: >-
       !cancelled() && needs.plan.outputs.guest == 'true'
       && needs.build-ikernel.result == 'success' && needs.guest-kept.result == 'success'
-      && (needs.guest-build.result == 'success' || needs.guest-build.result == 'skipped')
+      && (needs.guest-build.result == 'success' || needs.guest-build.result == 'skipped'
+          || needs.guest-build-retry.result == 'success'
+          || needs.guest-build-retry-2.result == 'success')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     env:
