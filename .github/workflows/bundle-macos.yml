@@ -23,7 +23,7 @@ env:
 jobs:
   bundle:
     runs-on: macos-26
-    timeout-minutes: 45
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v7
       - name: Xcode
@@ -32,13 +32,7 @@ jobs:
           xcodebuild -version
           xcrun --sdk iphoneos --show-sdk-version
           xcrun --sdk iphoneos --show-sdk-path
-      - uses: actions/cache@v6
-        id: bundle
-        with:
-          path: build/gpu/bundle/reims-graphics.bundle
-          key: bundle-xcode-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/bundle/**', 'gpu/env.sh', 'scripts/build-gpu.sh') }}
       - name: Metal bundle
-        if: steps.bundle.outputs.cache-hit != 'true'
         run: |
           SDK=$(xcrun --sdk iphoneos --show-sdk-version)
           echo "iOS SDK $SDK: the bundle's deployment target $SDK"
