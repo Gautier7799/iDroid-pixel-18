@@ -56,7 +56,8 @@ permissions:
 
 env:
   NDK_VERSION: 29.0.14206865
-  XCODE_VERSION: "27.2"
+  # What the hosted macos-26 image carries: Xcode 26.2 through 26.6. There is no xcode-27.
+  XCODE_VERSION: "26.6"
   IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
 
 jobs:
@@ -417,7 +418,7 @@ jobs:
   guest-build:
     needs: [plan, guest-kept]
     if: needs.plan.outputs.guest == 'true' && needs.guest-kept.outputs.hit != 'true'
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7

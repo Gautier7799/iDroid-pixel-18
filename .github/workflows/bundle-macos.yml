@@ -1,70 +1,14 @@
-# iOS's side of the GPU path: the Metal bundle, which only a Mac's Xcode builds
-# (scripts/build-gpu.sh bundle: xcrun, the iOS SDK and clang). It is a workflow of its own
-# because the APK build does not need a Mac for anything else, and a hosted macOS runner is
-# what the pool may or may not have: a run that cannot get one fails here alone, and the APK
-# build takes the newest bundle this one left (.github/workflows/apk-linux.yml) or packs none.
-#
-# The hosted images carry Xcode 26 and the iOS 26 SDK - no image has Xcode 27 - so the
-# bundle's deployment target is the SDK's version: a deployment target is a floor for the
-# guest, not a ceiling, and gpu/bundle/compat names the Metal 4 types the 26 SDK lacks.
+# iOS's side of the GPU path, by hand: the package's own workflow builds the bundle it packs
+# (apk-linux.yml calls build-gpu-bundle.yml), and this is here for a pool that is slow or for a
+# bundle to look at on its own. It makes the same artifact, named for the commit.
 name: Metal bundle (macOS)
 
-# By hand only: the package's own workflow builds the bundle it packs (apk-linux.yml), and a
-# second macOS job on every push only took runners the pool had for the one that mattered. This
-# is here for a pool that is slow: run it, and the bundle is made and kept before the package.
 on:
   workflow_dispatch:
 
 permissions:
   contents: read
 
-env:
-  RVG_COMMITTED_METALLIBS: 1
-
 jobs:
   bundle:
-    runs-on: macos-26
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v7
-      - name: Xcode
-        run: |
-          sw_vers
-          xcodebuild -version
-          xcrun --sdk iphoneos --show-sdk-version
-          xcrun --sdk iphoneos --show-sdk-path
-      - name: Metal bundle
-        run: |
-          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
-          echo "iOS SDK $SDK: the bundle's deployment target $SDK"
-          scripts/gpu-sources.sh reims-vgpu
-          IOS_MIN="$SDK" JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle || {
-            # The compiler's own words, with their context: the build writes one log a unit.
-            for f in build/gpu/bundle/obj/*.log; do
-              grep -q ' error: ' "$f" || continue
-              echo "=== $f"
-              grep -n -B3 -A9 ' error: ' "$f"
-            done
-            exit 1
-          }
-      - name: Compile logs
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: bundle-compile-logs
-          path: |
-            build/gpu/bundle/obj/*.log
-            build/gpu/bundle/obj/status.txt
-          retention-days: 3
-      # One archive: an artifact's files lose their modes, and the bundle's executable needs its.
-      - name: Pack
-        run: |
-          mkdir -p build/ios
-          tar -cf build/ios/gpu-bundle.tar -C build/gpu bundle/reims-graphics.bundle
-          tar -tvf build/ios/gpu-bundle.tar
-      - uses: actions/upload-artifact@v7
-        with:
-          name: gpu-bundle-${{ github.sha }}
-          path: build/ios/gpu-bundle.tar
-          retention-days: 3
-          if-no-files-found: error
+    uses: ./.github/workflows/build-gpu-bundle.yml
