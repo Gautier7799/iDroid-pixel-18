@@ -28,7 +28,7 @@ name: APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, pixel8-edition]
     tags: ['v*']
     paths-ignore: ['site/**', '**/*.md', '.github/workflows/site.yml', '.github/workflows/issues.yml', '.github/workflows/pr-review.yml', '.github/workflows/docker.yml', '.github/workflows/cache-prune.yml', '.github/ISSUE_TEMPLATE/**', '.github/scripts/**', '.github/prompts/**']
   pull_request:
@@ -56,7 +56,7 @@ permissions:
 env:
   RVG_COMMITTED_METALLIBS: 1
   NDK_VERSION: 29.0.14206865
-  XCODE_VERSION: "27.2"
+  XCODE_VERSION: "26.6"
 
 jobs:
   ios-kept:
@@ -87,15 +87,25 @@ jobs:
   ios:
     needs: ios-kept
     if: needs.ios-kept.outputs.hit != 'true'
-    runs-on: xcode-27
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Xcode
         run: |
           DEVELOPER_DIR="/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
+          # The hosted images name their Xcodes /Applications/Xcode_<version>.app, and this one
+          # must be there: the guest's parts and the Metal bundles are built with its iOS SDK,
+          # and without this the run would fall through to whatever xcode-select points at.
+          if [ ! -d "$DEVELOPER_DIR" ]; then
+            echo "::error::no Xcode ${XCODE_VERSION}: this image has $(ls -d /Applications/Xcode*.app | tr '\n' ' ')"
+            exit 1
+          fi
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          DEVELOPER_DIR="$DEVELOPER_DIR" xcrun --sdk iphoneos --show-sdk-version
+          DEVELOPER_DIR="$DEVELOPER_DIR" xcodebuild -version
+          SDK=$(DEVELOPER_DIR="$DEVELOPER_DIR" xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS SDK $SDK"
+          echo "IOS_SDK=$SDK" >> "$GITHUB_ENV"
 
       # The Metal bundles are built from reims-vgpu's guest sources and gpu/bundle alone: kept by
       # themselves as well, so that a change to guest/ does not build them again.
@@ -119,7 +129,7 @@ jobs:
         if: steps.bundle.outputs.cache-hit != 'true'
         run: |
           scripts/gpu-sources.sh reims-vgpu
-          JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle
+          IOS_MIN="$IOS_SDK" JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle
 
       # One archive, which keeps the files' modes as they are: an artifact's files lose them.
       - name: Pack
