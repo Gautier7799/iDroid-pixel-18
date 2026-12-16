@@ -63,9 +63,8 @@ permissions:
 env:
   RVG_COMMITTED_METALLIBS: 1
   NDK_VERSION: 29.0.14206865
-  # What the hosted macos-26 image carries: Xcode 26.2 through 26.6, and the iOS 26.5 SDK with
-  # the newest of them. There is no xcode-27 label and no image with the iOS 27 SDK.
-  XCODE_VERSION: "26.6"
+  # The xcode-27 hosted image supplies the iOS 27 SDK required by the guest AudioServerPlugIn.
+  XCODE_VERSION: "27"
 
 jobs:
   ios-kept:
@@ -96,24 +95,22 @@ jobs:
   ios:
     needs: ios-kept
     if: needs.ios-kept.outputs.hit != 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - name: Xcode
         run: |
-          DEVELOPER_DIR="/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
-          # The hosted images name their Xcodes /Applications/Xcode_<version>.app, and this one
-          # must be there: the guest's parts and the Metal bundles are built with its iOS SDK,
-          # and without this the run would fall through to whatever xcode-select points at.
+          DEVELOPER_DIR="$(xcode-select -p)"
           if [ ! -d "$DEVELOPER_DIR" ]; then
-            echo "::error::no Xcode ${XCODE_VERSION}: this image has $(ls -d /Applications/Xcode*.app | tr '\n' ' ')"
+            echo "::error::xcode-27 runner has no selected Xcode developer directory"
             exit 1
           fi
           echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
           DEVELOPER_DIR="$DEVELOPER_DIR" xcodebuild -version
           SDK=$(DEVELOPER_DIR="$DEVELOPER_DIR" xcrun --sdk iphoneos --show-sdk-version)
           echo "iOS SDK $SDK"
+          case "$SDK" in 27.*) ;; *) echo "::error::iOS 27 SDK required; found $SDK"; exit 1;; esac
           echo "IOS_SDK=$SDK" >> "$GITHUB_ENV"
 
       # The Metal bundles are built from reims-vgpu's guest sources and gpu/bundle alone: kept by
