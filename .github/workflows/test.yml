@@ -55,7 +55,9 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  # The guest programs are kept in one release, an asset per key (guest-kept): a branch that
+  # needs none of them written writes nothing, and the step that would is best effort.
+  contents: write
 
 env:
   NDK_VERSION: 29.0.14206865
@@ -405,7 +407,7 @@ jobs:
     timeout-minutes: 5
     outputs:
       key: ${{ steps.key.outputs.key }}
-      hit: ${{ steps.kept.outputs.cache-hit }}
+      hit: ${{ steps.asset.outputs.hit || steps.kept.outputs.cache-hit }}
     steps:
       - uses: actions/checkout@v7
       # git's own list of those files (path, mode, content), so that a renamed source is
@@ -424,6 +426,30 @@ jobs:
           path: build/guest
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
+      # A cache belongs to the branch that wrote it: a pull request's is not the base branch's,
+      # and a Mac the pool never gave a runner writes none at all (2026-12-16: three runs, the
+      # job cancelled at 15m02s in the queue, runner_name empty). The same programs are kept in
+      # one release, an asset per key, which every branch reads; one taken from there is saved
+      # as the cache here, so that `guest`'s own restore finds it.
+      - name: The programs from the release
+        id: asset
+        if: steps.kept.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.key.outputs.key }}
+        run: |
+          gh release view guest-cache >/dev/null 2>&1 || { echo "no guest-cache release"; exit 0; }
+          gh release download guest-cache --pattern "$KEY.tar" --dir "$RUNNER_TEMP" \
+            || { echo "no $KEY.tar in guest-cache"; exit 0; }
+          mkdir -p build/guest
+          tar -xf "$RUNNER_TEMP/$KEY.tar" -C build/guest
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@v6
+        if: steps.asset.outputs.hit == 'true'
+        continue-on-error: true
+        with:
+          path: build/guest
+          key: ${{ steps.key.outputs.key }}
 
   guest-build:
     needs: [plan, guest-kept]
@@ -433,6 +459,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/guest-programs
+        with:
+          key: ${{ needs.guest-kept.outputs.key }}
 
   # The Macs are few, and a job no runner picks up is cancelled at fifteen minutes: on
   # 2026-12-16 two attempts of the macos-26 job spent 15m01s and 15m02s in the queue with no
@@ -441,10 +469,14 @@ jobs:
   # Mac once one of them runs: `guest` keeps build/guest under a key of the sources it is made
   # from, so `guest-kept` finds it from the next run on. They are attempts, not an amnesty - if
   # all three end cancelled or failed, the run is not green and `guest` does not run.
+    # The attempts are `always()`, not `!cancelled()`: a job the queue drops is cancelled, and
+    # GitHub answers `cancelled()` true for the jobs that follow one, so `!cancelled()` skipped
+    # both attempts on 2026-12-16 (run 49821194772) - the one case they exist for. `apk-linux`'s
+    # `bundle-retry` has always been `always()` and ran in that same run.
   guest-build-retry:
     needs: [plan, guest-kept, guest-build]
     if: >-
-      !cancelled() && needs.plan.outputs.guest == 'true'
+      always() && needs.plan.outputs.guest == 'true'
       && needs.guest-kept.outputs.hit != 'true'
       && (needs.guest-build.result == 'cancelled' || needs.guest-build.result == 'failure')
     runs-on: xcode-27
@@ -452,11 +484,13 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/guest-programs
+        with:
+          key: ${{ needs.guest-kept.outputs.key }}
 
   guest-build-retry-2:
     needs: [plan, guest-kept, guest-build-retry]
     if: >-
-      !cancelled() && needs.plan.outputs.guest == 'true'
+      always() && needs.plan.outputs.guest == 'true'
       && needs.guest-kept.outputs.hit != 'true'
       && (needs.guest-build-retry.result == 'cancelled'
           || needs.guest-build-retry.result == 'failure')
@@ -465,13 +499,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/guest-programs
+        with:
+          key: ${{ needs.guest-kept.outputs.key }}
 
   guest:
     needs: [plan, build-ikernel, guest-kept, guest-build, guest-build-retry, guest-build-retry-2]
     # guest-build skipped is the kept programs found, and an attempt that ran is the programs
     # the first could not make; without this a skipped need skips this.
     if: >-
-      !cancelled() && needs.plan.outputs.guest == 'true'
+      always() && needs.plan.outputs.guest == 'true'
       && needs.build-ikernel.result == 'success' && needs.guest-kept.result == 'success'
       && (needs.guest-build.result == 'success' || needs.guest-build.result == 'skipped'
           || needs.guest-build-retry.result == 'success'
