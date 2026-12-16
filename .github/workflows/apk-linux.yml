@@ -27,7 +27,73 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # iOS's side of the GPU path, built in the same run as the package it goes into: the artifact
+  # is named for this commit and is downloaded by that name, so no run can take another tree's
+  # bundle. scripts/build-gpu.sh bundle runs xcrun against the iOS SDK, which only a Mac has;
+  # the hosted macos-26 image carries Xcode 26.6 and the iOS 26.5 SDK (there is no Xcode 27
+  # image), and gpu/bundle/compat names the Metal 4 types that SDK lacks.
+  bundle:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - name: Xcode
+        run: |
+          sw_vers
+          xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS SDK $SDK"
+          echo "IOS_SDK=$SDK" >> "$GITHUB_ENV"
+          echo "XCODE_VERSION=$(xcodebuild -version | sed -n 's/^Xcode //p')" >> "$GITHUB_ENV"
+      - name: Metal bundle
+        run: |
+          scripts/gpu-sources.sh reims-vgpu
+          IOS_MIN="$IOS_SDK" JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle || {
+            # The compiler's own words, with their context: the build writes one log a unit.
+            for f in build/gpu/bundle/obj/*.log; do
+              grep -q ' error: ' "$f" || continue
+              echo "=== $f"
+              grep -n -B3 -A9 ' error: ' "$f"
+            done
+            exit 1
+          }
+      - name: Compile logs
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: bundle-compile-logs
+          path: |
+            build/gpu/bundle/obj/*.log
+            build/gpu/bundle/obj/status.txt
+          retention-days: 3
+      # What the bundle is and where it was made, beside it: the package's build compares the
+      # program it packs against this record, and the package itself afterwards.
+      - name: Provenance
+        env:
+          SOURCES_LOCK_SHA256: ${{ hashFiles('gpu/sources.lock') }}
+        run: |
+          mkdir -p build/ios
+          scripts/gpu-bundle-provenance.py make --bundle build/gpu/bundle/reims-graphics.bundle \
+            --head-sha "${{ github.sha }}" --out build/ios/gpu-bundle.json
+          cat build/ios/gpu-bundle.json
+      # One archive: an artifact's files lose their modes, and the bundle's executable needs its.
+      - name: Pack
+        run: |
+          tar -cf build/ios/gpu-bundle.tar -C build/gpu bundle/reims-graphics.bundle
+          tar -rf build/ios/gpu-bundle.tar -C build/ios gpu-bundle.json
+          tar -tvf build/ios/gpu-bundle.tar
+      - uses: actions/upload-artifact@v7
+        with:
+          name: gpu-bundle-${{ github.sha }}
+          path: build/ios/gpu-bundle.tar
+          retention-days: 3
+          if-no-files-found: error
+
   build:
+    needs: bundle
+    # A Mac the pool never gave a runner leaves no bundle; the package is then a CPU one, named
+    # -cpu, and never one that claims a GPU path it does not carry.
+    if: always() && !cancelled()
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     outputs:
@@ -172,27 +238,27 @@ jobs:
           path: build/gpu/driver
           key: ${{ steps.driver.outputs.cache-primary-key }}
 
-      # iOS's side of the GPU path is built by .github/workflows/bundle-macos.yml, which this
-      # runner cannot be: the newest bundle it left is taken here, and the package says which
-      # it carries.
+      # This run's own bundle, by the name that carries this commit: nothing older can be taken.
       - name: iOS side of the GPU path
         continue-on-error: true
-        env:
-          GH_TOKEN: ${{ github.token }}
+        uses: actions/download-artifact@v7
+        with:
+          name: gpu-bundle-${{ github.sha }}
+          path: build/ios
+
+      - name: Unpack and prove the bundle
         run: |
-          API="https://api.github.com/repos/${{ github.repository }}/actions/artifacts"
-          ID=$(curl -sf -H "Authorization: Bearer $GH_TOKEN" "$API?name=gpu-bundle&per_page=30" \
-            | python3 -c 'import json,sys; a=[x for x in json.load(sys.stdin)["artifacts"] if not x["expired"]]; a.sort(key=lambda x: x["created_at"], reverse=True); print(a[0]["id"] if a else "")')
-          if [ -z "$ID" ]; then
-            echo "::warning::no gpu-bundle artifact: the Metal bundle was not built, the package draws on the CPU"
+          if [ ! -f build/ios/gpu-bundle.tar ]; then
+            echo "GPU BUNDLE MATCH: FAIL (this run built no bundle for ${{ github.sha }}: the Mac job had no runner or did not finish)"
+            echo "::warning::no bundle from this commit: the package draws on the CPU and is named -cpu"
             exit 0
           fi
-          curl -sfL -H "Authorization: Bearer $GH_TOKEN" -o build/gpu-bundle.zip "$API/$ID/zip"
-          mkdir -p build/ios build/gpu
-          unzip -q -o build/gpu-bundle.zip -d build/ios
+          mkdir -p build/gpu
           tar -xf build/ios/gpu-bundle.tar -C build/gpu
+          mv build/gpu/gpu-bundle.json build/ios/gpu-bundle.json
           ls -l build/gpu/bundle/reims-graphics.bundle
-          echo "the Metal bundle of artifact $ID"
+          scripts/gpu-bundle-provenance.py verify --bundle build/gpu/bundle/reims-graphics.bundle \
+            --provenance build/ios/gpu-bundle.json --head-sha "${{ github.sha }}"
 
       - name: Signing key
         id: key
@@ -243,6 +309,15 @@ jobs:
             (cd out && sha256sum "$NAME-cpu.apk" | tee "$NAME-cpu.apk.sha256")
             echo "NAME=$NAME-cpu" >> "$GITHUB_ENV"
           fi
+
+      - name: The package carries this run's bundle
+        run: |
+          if [ ! -f build/ios/gpu-bundle.json ]; then
+            echo "GPU BUNDLE MATCH: FAIL (a CPU package: this run built no bundle for ${{ github.sha }})"
+            exit 0
+          fi
+          scripts/gpu-bundle-provenance.py verify-apk --apk "out/$NAME.apk" \
+            --provenance build/ios/gpu-bundle.json | tee build/gpu-bundle-match.log
 
       - name: GPU driver selection
         run: |

@@ -9,9 +9,10 @@
 # guest, not a ceiling, and gpu/bundle/compat names the Metal 4 types the 26 SDK lacks.
 name: Metal bundle (macOS)
 
+# By hand only: the package's own workflow builds the bundle it packs (apk-linux.yml), and a
+# second macOS job on every push only took runners the pool had for the one that mattered. This
+# is here for a pool that is slow: run it, and the bundle is made and kept before the package.
 on:
-  push:
-    branches: [pixel8-edition]
   workflow_dispatch:
 
 permissions:
@@ -63,7 +64,7 @@ jobs:
           tar -tvf build/ios/gpu-bundle.tar
       - uses: actions/upload-artifact@v7
         with:
-          name: gpu-bundle
+          name: gpu-bundle-${{ github.sha }}
           path: build/ios/gpu-bundle.tar
-          retention-days: 7
+          retention-days: 3
           if-no-files-found: error
