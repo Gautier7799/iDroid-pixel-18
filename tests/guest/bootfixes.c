@@ -38,8 +38,8 @@
 #ifndef O_CLOFORK
 #define O_CLOFORK 0x08000000
 #endif
-static int guest_guest_pipe2(int fds[2], int flags) { return (int)syscall(148, fds, flags); }
-static int guest_guest_dup3(int oldfd, int newfd, int flags) { return (int)syscall(149, oldfd, newfd, flags); }
+static int guest_pipe2(int fds[2], int flags) { return (int)syscall(148, fds, flags); }
+static int guest_dup3(int oldfd, int newfd, int flags) { return (int)syscall(149, oldfd, newfd, flags); }
 
 extern int __proc_info(int callnum, int pid, uint32_t flavor, uint64_t arg, void* buffer, int buffersize);
 extern int __mac_syscall(const char* policy, int call, void* arg);
