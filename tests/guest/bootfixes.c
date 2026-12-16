@@ -12,7 +12,6 @@
 //  - IOKit Root entry publishes OSKernelCPUType and OSKernelCPUSubtype.
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
-#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <mach/mach.h>
@@ -31,25 +30,6 @@
 #include <sys/wait.h>
 #include <sys/xattr.h>
 #include <unistd.h>
-
-// pipe2 and dup3 are iOS 27's, and the SDK this builds with (Xcode 26.6: iOS 26.5 headers and
-// libSystem.tbd) predates them - neither is declared, and a call to a symbol that stub lacks
-// would not link. They are bound in the guest's own libSystem at run time instead, which is the
-// interface under test. A raw syscall(148, ...) is no substitute for pipe2: XNU returns the pair
-// in x0/x1 (kernel/bsd_fs.cpp, B_pipe2) and only libsystem_kernel's wrapper stores them into
-// fildes, so the array would come back untouched and the test would fail for the wrong reason.
-// O_CLOFORK is bsd/sys/fcntl.h's value, the one kernel/darwin.h names as well.
-#ifndef O_CLOFORK
-#define O_CLOFORK 0x08000000
-#endif
-static int (*guest_pipe2)(int[2], int);
-static int (*guest_dup3)(int, int, int);
-
-static int bind_pipe2_dup3(void) {
-  guest_pipe2 = (int (*)(int[2], int))dlsym(RTLD_DEFAULT, "pipe2");
-  guest_dup3 = (int (*)(int, int, int))dlsym(RTLD_DEFAULT, "dup3");
-  return guest_pipe2 != NULL && guest_dup3 != NULL;
-}
 
 extern int __proc_info(int callnum, int pid, uint32_t flavor, uint64_t arg, void* buffer, int buffersize);
 extern int __mac_syscall(const char* policy, int call, void* arg);
@@ -720,10 +700,10 @@ int main(void) {
 
   // 14. pipe2(2) and dup3(2) (Darwin 27 syscalls 148 and 149): flag translation,
   //     register-return pipe2 ABI, and EINVAL validation.
-  if (bind_pipe2_dup3()) {
+  {
     int ok = 1;
     int pfd[2] = {-1, -1};
-    if (guest_pipe2(pfd, O_CLOEXEC | O_NONBLOCK) != 0 || pfd[0] < 0 || pfd[1] < 0) {
+    if (pipe2(pfd, O_CLOEXEC | O_NONBLOCK) != 0 || pfd[0] < 0 || pfd[1] < 0) {
       ok = 0;
     } else {
       if (!(fcntl(pfd[0], F_GETFD) & FD_CLOEXEC) || !(fcntl(pfd[1], F_GETFD) & FD_CLOEXEC)) ok = 0;
@@ -736,30 +716,30 @@ int main(void) {
       close(pfd[1]);
     }
     int p0[2] = {-1, -1};
-    if (guest_pipe2(p0, 0) != 0 || (fcntl(p0[0], F_GETFD) & FD_CLOEXEC) || (fcntl(p0[0], F_GETFL) & O_NONBLOCK)) ok = 0;
+    if (pipe2(p0, 0) != 0 || (fcntl(p0[0], F_GETFD) & FD_CLOEXEC) || (fcntl(p0[0], F_GETFL) & O_NONBLOCK)) ok = 0;
     if (p0[0] >= 0) close(p0[0]);
     if (p0[1] >= 0) close(p0[1]);
 
     int pf[2] = {-1, -1};
-    if (guest_pipe2(pf, O_CLOFORK) != 0) ok = 0;
+    if (pipe2(pf, O_CLOFORK) != 0) ok = 0;
     if (pf[0] >= 0) close(pf[0]);
     if (pf[1] >= 0) close(pf[1]);
 
     int pbad[2] = {-1, -1};
     errno = 0;
-    if (guest_pipe2(pbad, 0x1234) != -1 || errno != EINVAL) ok = 0;
+    if (pipe2(pbad, 0x1234) != -1 || errno != EINVAL) ok = 0;
 
     int dp[2] = {-1, -1};
-    if (guest_pipe2(dp, 0) == 0) {
+    if (pipe2(dp, 0) == 0) {
       errno = 0;
-      if (guest_dup3(dp[0], dp[0], 0) != -1 || errno != EINVAL) ok = 0;
+      if (dup3(dp[0], dp[0], 0) != -1 || errno != EINVAL) ok = 0;
       errno = 0;
-      if (guest_dup3(dp[0], dp[1] + 10, O_NONBLOCK) != -1 || errno != EINVAL) ok = 0;
+      if (dup3(dp[0], dp[1] + 10, O_NONBLOCK) != -1 || errno != EINVAL) ok = 0;
       int dst = dp[1] + 10;
-      if (guest_dup3(dp[0], dst, O_CLOEXEC) != dst || !(fcntl(dst, F_GETFD) & FD_CLOEXEC)) ok = 0;
+      if (dup3(dp[0], dst, O_CLOEXEC) != dst || !(fcntl(dst, F_GETFD) & FD_CLOEXEC)) ok = 0;
       char c = 0;
       if (write(dp[1], "Q", 1) != 1 || read(dst, &c, 1) != 1 || c != 'Q') ok = 0;
-      if (guest_dup3(dp[0], dst, 0) != dst || (fcntl(dst, F_GETFD) & FD_CLOEXEC)) ok = 0;
+      if (dup3(dp[0], dst, 0) != dst || (fcntl(dst, F_GETFD) & FD_CLOEXEC)) ok = 0;
       close(dst);
       close(dp[0]);
       close(dp[1]);
@@ -768,9 +748,6 @@ int main(void) {
     }
     printf("pipe2+dup3: %s\n", ok ? "ok" : "FAIL");
     bad += !ok;
-  } else {
-    printf("pipe2+dup3: FAIL (the guest's libSystem exports no pipe2/dup3)\n");
-    bad++;
   }
 
   // 15. task_info arm64 Darwin ABI flavors: TASK_BASIC_INFO (64_2=18), TASK_BASIC_INFO_32 (4),
