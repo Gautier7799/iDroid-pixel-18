@@ -5,6 +5,8 @@
     <string name="status_first_boot_detail">This takes about a minute. Later starts are faster.</string>
     <string name="status_failed">iOS did not start</string>
     <string name="status_failed_detail">Its log is files/ikernel.log</string>
+    <string name="status_failed_stage">Stopped at %1$s: %2$s</string>
+    <string name="status_failed_retry">%1$s\n\nTap to try again. Every step is in files/diagnostics/boot-trace.log</string>
 
     <!-- The first-run guide (SetupActivity). -->
     <string name="setup_step">Step %1$d of %2$d</string>

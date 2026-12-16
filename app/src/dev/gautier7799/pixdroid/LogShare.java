@@ -47,6 +47,12 @@ final class LogShare {
             for (String name : LOGS) tail(out, name, new File(home, name), LOG_TAIL);
             for (String name : SETTINGS) tail(out, name, new File(home, name), LOG_TAIL);
             tail(out, PREVIOUS, new File(home, PREVIOUS), PREVIOUS_BYTES);
+            // The boot's own steps: which one began, which one threw, what a child said as it
+            // ended. Small, and the only file that survives a crash of this process.
+            File diagnostics = Kernel.diagnostics(c);
+            tail(out, BootTrace.NAME, BootTrace.file(diagnostics), CRASH_TAIL);
+            tail(out, BootTrace.NAME + ".1", new File(diagnostics, BootTrace.NAME + ".1"), CRASH_TAIL);
+            tail(out, "last-process-trace.txt", new File(diagnostics, "last-process-trace.txt"), CRASH_TAIL);
             logcat(out);
             for (String d : CRASH_DIRS) crashReports(out, new File(home, d));
         });
@@ -58,6 +64,7 @@ final class LogShare {
         StringBuilder text = new StringBuilder(SettingsActivity.device(c));
         appendExcerpt(text, new File(home, "gpu-probe.log"), 8192);
         appendExcerpt(text, new File(home, "ikernel.log"), 24576);
+        appendExcerpt(text, BootTrace.file(Kernel.diagnostics(c)), 8192);
         return text.toString();
     }
 

@@ -243,6 +243,7 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     private boolean waking;            // main thread: the touch under way is the side button
     private volatile String status = "", statusDetail = "";  // none for an ordinary boot
     private volatile boolean failed;  // the boot ended: the word and its reason are the screen, and the layer is hidden
+    private volatile Runnable retry;  // what a tap on that screen does: a boot's second try
     private final Object drawLock = new Object();  // one drawing at a time: the link's thread, the main one, a boot's
     private PanelLink link;
 
@@ -343,6 +344,11 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         statusDetail = detail;
         failed = true;  // the layer stays the guest's: failed hides it in draw and placeLayer
         draw();
+    }
+
+    /** What a tap on the failure screen does. Null: the screen takes no touch, as it did. */
+    void setRetry(Runnable action) {
+        retry = action;
     }
 
     /** A new boot: the failure the last one ended with goes. */
@@ -2064,6 +2070,13 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
 
     @Override
     public boolean onTouchEvent(MotionEvent e) {
+        // The failure screen is not the guest's: there is no guest. A tap on it is the second try
+        // the screen offers, and nothing of it reaches a panel that has no picture.
+        Runnable again = retry;
+        if (failed && again != null) {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP) again.run();
+            return true;
+        }
         if (mac && handleMouseEvent(e, getWidth(), getHeight())) return true;
         noteEdge(e);  // before the pose: the edge is this screen's, not the turned panel's
         android.graphics.Matrix back = null;

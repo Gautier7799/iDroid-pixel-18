@@ -37,6 +37,7 @@ final class Kernel {
     private static final String HEVC_DECODER = "--hevc-decoder";
     private static VideoDecoderLink video;  // owned by this boot, not by an Activity
     private static volatile int generation;  // one more for each boot, to tell a watcher its boot is gone
+    private static volatile String failure;  // why the last boot failed, for the panel
     private static final Object bootLock = new Object();  // a boot beginning and a watcher reporting do not cross
 
     enum State { NO_FIRMWARE, RUNNING, FAILED }
@@ -69,12 +70,39 @@ final class Kernel {
         return boot(c, true);
     }
 
+    /**
+     * One boot - and never the app's death because of it. A step that throws is written to the
+     * boot's trace with its stack and ends the boot as FAILED, which the panel shows with the
+     * reason and a way to try again; what the app can do without (the GPU's host, the video
+     * decoder, the guest's lock screen) is left out instead, and the boot goes on.
+     */
     private static State boot(Context c, boolean safe) {
+        failure = null;
+        BootTrace.begin("boot");
+        try {
+            return bootSteps(c, safe);
+        } catch (Throwable t) {
+            BootTrace.fail("boot", t);
+            Log.e(TAG, "the boot threw", t);
+            return bootCrashed(c, t);
+        } finally {
+            BootTrace.end("boot");
+        }
+    }
+
+    private static State bootSteps(Context c, boolean safe) {
         if (!hasFirmware(c)) return State.NO_FIRMWARE;
         if (process != null && process.isAlive()) return State.RUNNING;
         ExitReport.finish();
-        NetworkLink.start(c, home(c));
-        AndroidFolder.start(c, Device.current(c));
+        BootTrace.begin("links");
+        try {
+            NetworkLink.start(c, home(c));
+            AndroidFolder.start(c, Device.current(c));
+        } catch (Throwable t) {
+            BootTrace.fail("links", t);  // the guest's network and folder are not the boot's
+        } finally {
+            BootTrace.end("links");
+        }
         if (panelAnswers(c)) {
             Device current = Device.current(c);
             if (current == Device.MAC) activeMacPanelSpec = savedMacPanelSpec(c);
@@ -126,7 +154,14 @@ final class Kernel {
         // Read once so a change during startup takes effect on the next boot.
         boolean camera = device != Device.PHONE || !safe && c.getSharedPreferences("panel", Context.MODE_PRIVATE)
                 .getBoolean(CameraLink.ENABLED, true);
-        GuestFiles.install(c, new File(home, "root"), camera);
+        BootTrace.begin("guest-files");
+        try {
+            GuestFiles.install(c, new File(home, "root"), camera);
+        } catch (Throwable t) {
+            BootTrace.fail("guest-files", t);  // a guest without the daemons still boots
+        } finally {
+            BootTrace.end("guest-files");
+        }
         syncAppliedSerial(home, bootSerial);
         // Hardware rendering, where the GPU's host starts.
         PhoneDisplay display = null;
@@ -134,10 +169,14 @@ final class Kernel {
         if (device == Device.PHONE) {
             android.content.SharedPreferences prefs = c.getSharedPreferences(PhoneDisplay.PREFS, Context.MODE_PRIVATE);
             int quality = prefs.getInt(PhoneDisplay.SCALE, 3);
+            BootTrace.begin("display");
             try {
                 display = Device.phoneDisplay(c, prefs.getInt(PhoneDisplay.WIDTH, 390), quality).effective(extra);
             } catch (IllegalArgumentException e) {
+                BootTrace.fail("display", e);
                 return launchFailed(c, boot, "Invalid phone display option", e);
+            } finally {
+                BootTrace.end("display");
             }
             // Use the resolved scale, including Battery Saver and command-line overrides.
             // A pre-upgrade installation may have an untracked cache at either scale.
@@ -160,7 +199,18 @@ final class Kernel {
             cmd.add("--touch-rotate");
             cmd.add("0");
         }
-        java.util.List<String> gpu = safe ? java.util.Collections.emptyList() : Gpu.start(c, home, display, camera);
+        java.util.List<String> gpu = java.util.Collections.emptyList();
+        if (!safe) {
+            BootTrace.begin("gpu");
+            try {
+                BootTrace.note("gpu: " + Gpu.summary(c));
+                gpu = Gpu.start(c, home, display, camera);
+            } catch (Throwable t) {
+                BootTrace.fail("gpu", t);  // drawn on the CPU, which is what start falls back to
+            } finally {
+                BootTrace.end("gpu");
+            }
+        }
         cmd.addAll(gpu);
         boolean cpuDisplay = gpu.isEmpty() || gpu.contains("--gpu-only");
         if (cpuDisplay) {
@@ -191,16 +241,35 @@ final class Kernel {
         int beforeExtra = cmd.size();
         cmd.addAll(extra);
         boolean requestsGpu = BootStats.requestsGpu(cmd);
-        if (device.ios()) Locales.apply(c, new File(home, "root"));  // Android's languages, region, clock format
+        if (device.ios()) {  // Android's languages, region, clock format
+            BootTrace.begin("locales");
+            try {
+                Locales.apply(c, new File(home, "root"));
+            } catch (Throwable t) {
+                BootTrace.fail("locales", t);
+            } finally {
+                BootTrace.end("locales");
+            }
+        }
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
         File ended = new File(home, "ikernel.reboot");
         ended.delete();  // what an earlier system said as it ended
         final int thisBoot = generation;
         if (device == Device.PHONE) {
-            video = VideoDecoderLink.forBoot(home, !decoders.isEmpty());
+            BootTrace.begin("video");
+            try {
+                video = VideoDecoderLink.forBoot(home, !decoders.isEmpty());
+            } catch (Throwable t) {
+                video = null;
+                BootTrace.fail("video", t);  // the panel decodes in software instead
+            } finally {
+                BootTrace.end("video");
+            }
             if (video != null) cmd.addAll(beforeExtra, decoders);
         }
+        BootTrace.begin("launch");
         try {
+            BootTrace.note("ikernel: " + cmd);
             LogShare.beforeBoot(home);
             process = new ProcessBuilder(cmd)
                     .directory(home)
@@ -219,9 +288,12 @@ final class Kernel {
             Log.i(TAG, "booted: " + ikernel);
             watchEnd(c.getApplicationContext(), process, ended, thisBoot);
             return State.RUNNING;
-        } catch (IOException e) {
+        } catch (Throwable t) {
+            BootTrace.fail("launch", t);
             closeVideo();
-            return launchFailed(c, boot, "cannot start ikernel", e);
+            return launchFailed(c, boot, "cannot start ikernel", t);
+        } finally {
+            BootTrace.end("launch");
         }
     }
 
@@ -244,11 +316,41 @@ final class Kernel {
         }
     }
 
-    private static State launchFailed(Context c, BootStats boot, String reason, Exception e) {
+    private static State launchFailed(Context c, BootStats boot, String reason, Throwable e) {
         synchronized (boot) { boot.failed = true; }
+        failure = reason + ": " + BootTrace.describe(e);
         ExitReport.save(c, 0, 0, 0);
         Log.e(TAG, reason, e);
         return State.FAILED;
+    }
+
+    /** The boot threw where nothing caught it: the app stays, the panel says what it was. */
+    private static State bootCrashed(Context c, Throwable t) {
+        BootStats boot = stats;
+        if (boot != null) synchronized (boot) { boot.failed = true; }
+        failure = BootTrace.describe(t);
+        try {
+            ExitReport.save(c, 0, 0, 0);
+        } catch (Throwable ignored) {
+            // the report is not worth a second failure
+        }
+        closeVideo();
+        return State.FAILED;
+    }
+
+    /**
+     * Why the last boot failed, in the words the panel shows: the exception that ended it and the
+     * step it was in. Null when the last boot did not fail.
+     */
+    static String failure() {
+        return failure;
+    }
+
+    /** Where the boot's trace goes: the app's files, which no cleaner and no update clears. */
+    static File diagnostics(Context c) {
+        File dir = new File(c.getFilesDir(), "diagnostics");
+        dir.mkdirs();
+        return dir;
     }
 
     /**
@@ -555,6 +657,7 @@ final class Kernel {
                 }
                 ended.delete();
                 int status = p.exitValue();
+                BootTrace.note("ikernel ended: status " + status + (how == null ? "" : " (" + how + ")"));
                 if ("restart".equals(how) || (how == null && status == RESTART_STATUS)) restart = true;
                 else if ("halt".equals(how) || (how == null && status == HALT_STATUS)) restart = false;
                 else return;  // killed, crashed, or stopped by the app: the boot watcher's to report
