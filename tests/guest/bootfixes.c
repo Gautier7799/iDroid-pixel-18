@@ -12,6 +12,7 @@
 //  - IOKit Root entry publishes OSKernelCPUType and OSKernelCPUSubtype.
 #include <CoreFoundation/CoreFoundation.h>
 #include <IOKit/IOKitLib.h>
+#include <dlfcn.h>
 #include <errno.h>
 #include <fcntl.h>
 #include <mach/mach.h>
@@ -31,15 +32,24 @@
 #include <sys/xattr.h>
 #include <unistd.h>
 
-// iOS 27 adds these BSD syscalls, but the Xcode 26.6 SDK (iOS 26.5 headers)
-// does not declare their libc wrappers. Call the Darwin syscall ABI directly so
-// this test can still be built with the available SDK and exercise ikernel's traps.
-// XNU's BSD syscall table assigns pipe2=148 and dup3=149.
+// pipe2 and dup3 are iOS 27's, and the SDK this builds with (Xcode 26.6: iOS 26.5 headers and
+// libSystem.tbd) predates them - neither is declared, and a call to a symbol that stub lacks
+// would not link. They are bound in the guest's own libSystem at run time instead, which is the
+// interface under test. A raw syscall(148, ...) is no substitute for pipe2: XNU returns the pair
+// in x0/x1 (kernel/bsd_fs.cpp, B_pipe2) and only libsystem_kernel's wrapper stores them into
+// fildes, so the array would come back untouched and the test would fail for the wrong reason.
+// O_CLOFORK is bsd/sys/fcntl.h's value, the one kernel/darwin.h names as well.
 #ifndef O_CLOFORK
 #define O_CLOFORK 0x08000000
 #endif
-static int guest_pipe2(int fds[2], int flags) { return (int)syscall(148, fds, flags); }
-static int guest_dup3(int oldfd, int newfd, int flags) { return (int)syscall(149, oldfd, newfd, flags); }
+static int (*guest_pipe2)(int[2], int);
+static int (*guest_dup3)(int, int, int);
+
+static int bind_pipe2_dup3(void) {
+  guest_pipe2 = (int (*)(int[2], int))dlsym(RTLD_DEFAULT, "pipe2");
+  guest_dup3 = (int (*)(int, int, int))dlsym(RTLD_DEFAULT, "dup3");
+  return guest_pipe2 != NULL && guest_dup3 != NULL;
+}
 
 extern int __proc_info(int callnum, int pid, uint32_t flavor, uint64_t arg, void* buffer, int buffersize);
 extern int __mac_syscall(const char* policy, int call, void* arg);
@@ -710,7 +720,7 @@ int main(void) {
 
   // 14. pipe2(2) and dup3(2) (Darwin 27 syscalls 148 and 149): flag translation,
   //     register-return pipe2 ABI, and EINVAL validation.
-  {
+  if (bind_pipe2_dup3()) {
     int ok = 1;
     int pfd[2] = {-1, -1};
     if (guest_pipe2(pfd, O_CLOEXEC | O_NONBLOCK) != 0 || pfd[0] < 0 || pfd[1] < 0) {
@@ -758,6 +768,9 @@ int main(void) {
     }
     printf("pipe2+dup3: %s\n", ok ? "ok" : "FAIL");
     bad += !ok;
+  } else {
+    printf("pipe2+dup3: FAIL (the guest's libSystem exports no pipe2/dup3)\n");
+    bad++;
   }
 
   // 15. task_info arm64 Darwin ABI flavors: TASK_BASIC_INFO (64_2=18), TASK_BASIC_INFO_32 (4),
