@@ -196,6 +196,8 @@ final class Gpu {
             Log.w(TAG, "no GPU's host (files/gpu-host.log): drawing on the CPU");
         } catch (IOException | InterruptedException e) {
             Log.w(TAG, "no GPU's host: drawing on the CPU", e);
+        } catch (RuntimeException e) {  // a device or a file that answers oddly is no host either
+            Log.w(TAG, "no GPU's host: drawing on the CPU", e);
         }
         return Collections.emptyList();
     }
@@ -263,6 +265,8 @@ final class Gpu {
             }
             Log.w(TAG, "the GPU's host did not start (files/gpu-probe.log)");
         } catch (IOException | InterruptedException e) {
+            Log.w(TAG, "the GPU's host did not start", e);
+        } catch (RuntimeException e) {
             Log.w(TAG, "the GPU's host did not start", e);
         }
         return Probe.REFUSED;
@@ -391,6 +395,38 @@ final class Gpu {
 
     static boolean carriesTurnip(Context c) {
         return hasDriver(c, Driver.TURNIP);
+    }
+
+    static boolean carriesPanvk(Context c) {
+        return hasDriver(c, Driver.PANVK);
+    }
+
+    /**
+     * What this device offers the GPU path, in one line for the boot's trace: the SoC, the
+     * Vulkan level the system reports (0 when it has none), and whether the package carries a
+     * driver of its own. A Mali phone has no freedreno driver to use and none to lose; a
+     * package without PanVK can only ask the device's own driver.
+     */
+    static String summary(Context c) {
+        StringBuilder s = new StringBuilder();
+        // SOC_MODEL is Android 12's; a phone before it says its board, which is what it has.
+        s.append("soc=").append(Build.VERSION.SDK_INT >= 31 && !Build.SOC_MODEL.isEmpty()
+                        ? Build.SOC_MODEL : Build.HARDWARE)
+                .append(" vulkan=").append(vulkan(c))
+                .append(" turnip=").append(carriesTurnip(c))
+                .append(" panvk=").append(carriesPanvk(c))
+                .append(" sdk=").append(Build.VERSION.SDK_INT);
+        return s.toString();
+    }
+
+    /** The Vulkan level the system advertises: 13 for 1.3, 12 for 1.2, 11, 10; 0 for none. */
+    private static int vulkan(Context c) {
+        android.content.pm.PackageManager pm = c.getPackageManager();
+        for (int level : new int[] {13, 12, 11, 10}) {
+            if (pm.hasSystemFeature(android.content.pm.PackageManager.FEATURE_VULKAN_HARDWARE_VERSION, level))
+                return level;
+        }
+        return 0;
     }
 
     private static List<String> driver(Context c, Driver drv) {

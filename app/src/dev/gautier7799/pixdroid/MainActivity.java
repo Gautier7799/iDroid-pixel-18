@@ -783,45 +783,8 @@ public final class MainActivity extends Activity {
         final AudioLink startSound = new AudioLink();
         sound = startSound;
         syncMacDisplay();
-        new Thread(() -> {  // (it looks for a running system at its panel socket first)
-            boolean first = Setup.firstBoot(app);  // before the boot: it makes what tells
-            BootStats previous = Kernel.stats;
-            Kernel.State state = Kernel.boot(app);
-            // A reconnect skips GuestFiles.install. Never create input for a running guest.
-            if (state == Kernel.State.RUNNING && MicLink.available(app)) {
-                runOnUiThread(() -> {
-                    if (link != startLink) return;  // onStop retired this connection
-                    mic = new MicLink(this);
-                    mic.focus(resumed && hasWindowFocus() && !isInPictureInPictureMode());
-                });
-            }
-            BootStats current = Kernel.stats;
-            panel.observe(startLink, current, previous != current);
-            if (orientationLock != null) orientationLock.onBootObserved(current, previous != current);
-            if (state != Kernel.State.FAILED) {
-                startLink.start(PanelLink.socketPath(app));
-                startSound.start(AudioLink.socketPath(app));
-            }
-            if (homeReady != null) {
-                // A new boot has now removed the previous marker. onStop retires the link
-                // before stopping these watches; check it under the same lock as stop().
-                synchronized (homeReady) {
-                    if (!startLink.stopped()) homeReady.start();
-                }
-            }
-            if (state == Kernel.State.FAILED)
-                panel.setStatus(Device.current(app).words(app.getString(R.string.status_failed)).toString(),
-                        app.getString(R.string.status_failed_detail));
-            else if (first) {
-                panel.clearFailure();  // a first boot on its way is not the failure the last one left
-                panel.setStatus(app.getString(R.string.status_first_boot), app.getString(R.string.status_first_boot_detail));
-            }
-            else if (Kernel.started())
-                panel.clearFailure();  // a new system: the failure the last boot ended with is not its own
-            if (state == Kernel.State.RUNNING) BackgroundService.start(app);  // iOS keeps running while the app is elsewhere
-            else BackgroundService.stop();
-            if (state == Kernel.State.RUNNING && Kernel.started()) watchBoot(app);
-        }, "boot").start();
+        bootNow();
+
         if (!isInPictureInPictureMode()) openCameraLink();
         haptics = HapticLink.open(this, startSound::outputLatencyMs);
         volume = new VolumeLink(new java.io.File(Kernel.home(this), "volume.sock").getPath(),
@@ -840,6 +803,96 @@ public final class MainActivity extends Activity {
         if (Device.current(this).ios()) LocationLink.start(this);  // while Pixdroid is in front (where the permission is granted)
         // What iOS puts in On My iPhone > Send to Android, in Download/iOS.
         if (Device.current(this).ios()) SendToAndroid.start(this);
+    }
+
+    /**
+     * Starts iOS, or finds it already running, on a thread of its own: the panel is looked at
+     * before the boot, and the boot never throws into the thread. An exception here used to end
+     * the process - Android's "app stopped" - with the reason in a tombstone; it now ends the
+     * boot, which the panel shows with what it was (Kernel.failure, BootTrace) and a way to try
+     * again, while the app stays.
+     */
+    private void bootNow() {
+        final android.content.Context app = getApplicationContext();
+        final PanelLink startLink = link;
+        final AudioLink startSound = sound;
+        new Thread(() -> {
+            try {
+                bootOn(app, startLink, startSound);
+            } catch (Throwable t) {
+                BootTrace.crash("boot-thread", t);
+                BootTrace.note("the boot failed: " + Kernel.failure());
+                runOnUiThread(() -> {
+                    if (self.get() != null) showBootFailure();
+                });
+            }
+        }, "boot").start();
+    }
+
+    /** One boot, on the thread bootNow made: everything onStart's boot does. */
+    private void bootOn(android.content.Context app, PanelLink startLink, AudioLink startSound) {
+        boolean first = Setup.firstBoot(app);  // before the boot: it makes what tells
+        BootStats previous = Kernel.stats;
+        Kernel.State state = Kernel.boot(app);
+        // A reconnect skips GuestFiles.install. Never create input for a running guest.
+        if (state == Kernel.State.RUNNING && MicLink.available(app)) {
+            runOnUiThread(() -> {
+                if (link != startLink) return;  // onStop retired this connection
+                mic = new MicLink(this);
+                mic.focus(resumed && hasWindowFocus() && !isInPictureInPictureMode());
+            });
+        }
+        BootStats current = Kernel.stats;
+        panel.observe(startLink, current, previous != current);
+        if (orientationLock != null) orientationLock.onBootObserved(current, previous != current);
+        if (state != Kernel.State.FAILED && startLink != null && startSound != null) {
+            startLink.start(PanelLink.socketPath(app));
+            startSound.start(AudioLink.socketPath(app));
+        }
+        if (homeReady != null) {
+            // A new boot has now removed the previous marker. onStop retires the link
+            // before stopping these watches; check it under the same lock as stop().
+            synchronized (homeReady) {
+                if (startLink != null && !startLink.stopped()) homeReady.start();
+            }
+        }
+        if (state == Kernel.State.FAILED)
+            runOnUiThread(() -> {
+                if (self.get() != null) showBootFailure();
+            });
+        else if (first) {
+            panel.clearFailure();  // a first boot on its way is not the failure the last one left
+            panel.setStatus(app.getString(R.string.status_first_boot), app.getString(R.string.status_first_boot_detail));
+        }
+        else if (Kernel.started())
+            panel.clearFailure();  // a new system: the failure the last boot ended with is not its own
+        if (state == Kernel.State.RUNNING) BackgroundService.start(app);  // iOS keeps running while the app is elsewhere
+        else BackgroundService.stop();
+        if (state == Kernel.State.RUNNING && Kernel.started()) watchBoot(app);
+    }
+
+    /**
+     * The boot ended without a system: the panel says why in the exception's own words, with the
+     * step it was in, and a tap on it tries again. The reason is never replaced by a hint: the
+     * last lines of files/diagnostics/boot-trace.log are the whole of it.
+     */
+    private void showBootFailure() {
+        android.content.Context app = getApplicationContext();
+        String stage = BootTrace.lastUnfinished(Kernel.diagnostics(app));
+        String reason = Kernel.failure();
+        if (reason == null)
+            reason = stage == null ? "" : app.getString(R.string.status_failed_stage, stage, "");
+        panel.showFailure(app.getString(R.string.status_failed),
+                app.getString(R.string.status_failed_retry, reason));
+        panel.setRetry(this::retryBoot);
+    }
+
+    /** A second try from the failure screen: the same boot, with the trace saying it began. */
+    private void retryBoot() {
+        BootTrace.note("the user tried again");
+        panel.clearFailure();
+        panel.setStatus(getString(R.string.status_first_boot), getString(R.string.status_first_boot_detail));
+        bootNow();
     }
 
     /**
@@ -871,20 +924,25 @@ public final class MainActivity extends Activity {
         // but do not hold this activity and its panel for the full five minutes.
         final java.lang.ref.WeakReference<MainActivity> owner = self;
         bootWatch = new Thread(() -> {
-            for (int i = 0; i < 150; i++) {
-                android.os.SystemClock.sleep(2000);
-                if (boot != Kernel.generation()) return;
-                if (!Kernel.ended()) continue;
-                Kernel.report(boot, BackgroundService::stop);  // this boot's system is gone
-                if (owner.get() == null) return;
-                String why = Kernel.why(app);
-                Kernel.report(boot, () -> {  // the boot or the activity may have changed during the read
-                    MainActivity a = owner.get();
-                    if (a != null) a.panel.showFailure(
-                            Device.current(app).words(app.getString(R.string.status_failed)).toString(),
-                            why != null ? why : app.getString(R.string.status_failed_detail));
-                });
-                return;
+            try {
+                for (int i = 0; i < 150; i++) {
+                    android.os.SystemClock.sleep(2000);
+                    if (boot != Kernel.generation()) return;
+                    if (!Kernel.ended()) continue;
+                    Kernel.report(boot, BackgroundService::stop);  // this boot's system is gone
+                    String why = Kernel.why(app);
+                    BootTrace.note("the boot ended" + (why == null ? "" : ": " + why));
+                    if (owner.get() == null) return;
+                    Kernel.report(boot, () -> {  // the boot or the activity may have changed during the read
+                        MainActivity a = owner.get();
+                        if (a != null) a.panel.showFailure(
+                                Device.current(app).words(app.getString(R.string.status_failed)).toString(),
+                                why != null ? why : app.getString(R.string.status_failed_detail));
+                    });
+                    return;
+                }
+            } catch (Throwable t) {  // a watcher that throws would end the app, not the boot
+                BootTrace.fail("boot-watch", t);
             }
         }, "boot-watch");
         bootWatch.start();
