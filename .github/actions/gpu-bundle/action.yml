@@ -48,6 +48,7 @@ runs:
     - name: Provenance
       env:
         SOURCES_LOCK_SHA256: ${{ hashFiles('gpu/sources.lock') }}
+      shell: bash
       run: |
         mkdir -p build/ios
         # hashFiles is the runner's, and a composite action is not promised it: fall back to the
