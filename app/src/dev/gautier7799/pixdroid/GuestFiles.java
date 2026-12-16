@@ -53,6 +53,7 @@ final class GuestFiles {
         copy(c, "assets/daemons/", new File(root, "usr/libexec"));
         daemonJobs(c, root);
         shallowFramebuffer(root);
+        GuestLockScreen.apply(root, GuestLockScreen.enabled(c));
         timeZone(root, device);
         registry(c, root);
         if (enableCamera) camera(c, root);

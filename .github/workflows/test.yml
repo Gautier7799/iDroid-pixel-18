@@ -197,14 +197,15 @@ jobs:
             app/src/dev/gautier7799/pixdroid/ExitSummary.java tests/android/ExitSummaryTest.java \
             app/src/dev/gautier7799/pixdroid/HapticDetector.java tests/android/HapticDetectorTest.java \
             app/src/dev/gautier7799/pixdroid/NetworkReport.java tests/android/NetworkReportTest.java \
-            app/src/dev/gautier7799/pixdroid/NetworkSummary.java tests/host/NetworkSummaryTest.java
+            app/src/dev/gautier7799/pixdroid/NetworkSummary.java tests/host/NetworkSummaryTest.java \
+            app/src/dev/gautier7799/pixdroid/GuestLockScreen.java tests/host/GuestLockScreenTest.java
           for cls in PhoneDisplayTest PosterCacheTest MacDesktopTest ScrollPacingTest FrameClockTest \
                      MicPacingTest GuestPathsTest MacKeyMapTest \
                      ExternalTrackpadTest AvcProtocolTest TorchLinkTest FirmwareChunkLogTest IpaSpaceTest IpaPayloadTest \
                      InstallJobsTest MotionAxesTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest \
                      OrientationLockSyncTest IosFileTreeTest FirmwareStagingTest AppCrashesTest \
                      BootStatsTest CameraYuvTest ExitSummaryTest HapticDetectorTest NetworkReportTest \
-                     NetworkSummaryTest; do
+                     NetworkSummaryTest GuestLockScreenTest; do
             java -cp build/host/java-classes "dev.gautier7799.pixdroid.$cls"
           done
 

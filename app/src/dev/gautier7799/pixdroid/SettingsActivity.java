@@ -445,6 +445,9 @@ public final class SettingsActivity extends Activity {
             ui.switchRow(guest, getString(R.string.settings_camera), getString(R.string.settings_camera_detail),
                     prefs.getBoolean(CameraLink.ENABLED, true),
                     (button, checked) -> prefs.edit().putBoolean(CameraLink.ENABLED, checked).apply());
+            ui.switchRow(guest, getString(R.string.settings_lock_screen), getString(R.string.settings_lock_screen_detail),
+                    prefs.getBoolean(GuestLockScreen.ENABLED, true),
+                    (button, checked) -> prefs.edit().putBoolean(GuestLockScreen.ENABLED, checked).apply());
             if (prefs.getBoolean(CameraLink.HAS_WIDE, false))
                 ui.switchRow(guest, getString(R.string.camera_wide), getString(R.string.camera_wide_detail),
                         prefs.getBoolean(CameraLink.PREFER_WIDE, false),
