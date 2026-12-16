@@ -58,6 +58,8 @@ permissions:
 env:
   RVG_COMMITTED_METALLIBS: 1
   NDK_VERSION: 29.0.14206865
+  # What the hosted macos-26 image carries: Xcode 26.2 through 26.6, and the iOS 26.5 SDK with
+  # the newest of them. There is no xcode-27 label and no image with the iOS 27 SDK.
   XCODE_VERSION: "26.6"
 
 jobs:
