@@ -441,10 +441,14 @@ jobs:
   # Mac once one of them runs: `guest` keeps build/guest under a key of the sources it is made
   # from, so `guest-kept` finds it from the next run on. They are attempts, not an amnesty - if
   # all three end cancelled or failed, the run is not green and `guest` does not run.
+    # The attempts are `always()`, not `!cancelled()`: a job the queue drops is cancelled, and
+    # GitHub answers `cancelled()` true for the jobs that follow one, so `!cancelled()` skipped
+    # both attempts on 2026-12-16 (run 49821194772) - the one case they exist for. `apk-linux`'s
+    # `bundle-retry` has always been `always()` and ran in that same run.
   guest-build-retry:
     needs: [plan, guest-kept, guest-build]
     if: >-
-      !cancelled() && needs.plan.outputs.guest == 'true'
+      always() && needs.plan.outputs.guest == 'true'
       && needs.guest-kept.outputs.hit != 'true'
       && (needs.guest-build.result == 'cancelled' || needs.guest-build.result == 'failure')
     runs-on: xcode-27
@@ -456,7 +460,7 @@ jobs:
   guest-build-retry-2:
     needs: [plan, guest-kept, guest-build-retry]
     if: >-
-      !cancelled() && needs.plan.outputs.guest == 'true'
+      always() && needs.plan.outputs.guest == 'true'
       && needs.guest-kept.outputs.hit != 'true'
       && (needs.guest-build-retry.result == 'cancelled'
           || needs.guest-build-retry.result == 'failure')
@@ -471,7 +475,7 @@ jobs:
     # guest-build skipped is the kept programs found, and an attempt that ran is the programs
     # the first could not make; without this a skipped need skips this.
     if: >-
-      !cancelled() && needs.plan.outputs.guest == 'true'
+      always() && needs.plan.outputs.guest == 'true'
       && needs.build-ikernel.result == 'success' && needs.guest-kept.result == 'success'
       && (needs.guest-build.result == 'success' || needs.guest-build.result == 'skipped'
           || needs.guest-build-retry.result == 'success'
