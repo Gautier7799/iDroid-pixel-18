@@ -30,8 +30,9 @@ jobs:
   # iOS's side of the GPU path, built in the same run as the package it goes into: the artifact
   # is named for this commit and is downloaded by that name, so no run can take another tree's
   # bundle. scripts/build-gpu.sh bundle runs xcrun against the iOS SDK, which only a Mac has;
-  # the hosted macos-26 image carries Xcode 26.6 and the iOS 26.5 SDK (there is no Xcode 27
-  # image), and gpu/bundle/compat names the Metal 4 types that SDK lacks.
+  # the hosted macos-26 image carries Xcode 26.6 and the iOS 26.5 SDK (there is no xcode-27 label:
+  # a job asking for one is never given a runner), and gpu/bundle/compat names the Metal 4 types
+  # that SDK lacks.
   # The Mac's job, in this run: a bundle can only come from this commit. The pool cancels a queued
   # Mac at fifteen minutes, so a second attempt is made when the first was taken. Plain jobs, not
   # calls of a reusable workflow: a job that calls one does not see needs.<job>.result, and the
