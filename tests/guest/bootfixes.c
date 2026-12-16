@@ -31,6 +31,16 @@
 #include <sys/xattr.h>
 #include <unistd.h>
 
+// iOS 27 adds these BSD syscalls, but the Xcode 26.6 SDK (iOS 26.5 headers)
+// does not declare their libc wrappers. Call the Darwin syscall ABI directly so
+// this test can still be built with the available SDK and exercise ikernel's traps.
+// XNU's BSD syscall table assigns pipe2=148 and dup3=149.
+#ifndef O_CLOFORK
+#define O_CLOFORK 0x08000000
+#endif
+static int guest_guest_pipe2(int fds[2], int flags) { return (int)syscall(148, fds, flags); }
+static int guest_guest_dup3(int oldfd, int newfd, int flags) { return (int)syscall(149, oldfd, newfd, flags); }
+
 extern int __proc_info(int callnum, int pid, uint32_t flavor, uint64_t arg, void* buffer, int buffersize);
 extern int __mac_syscall(const char* policy, int call, void* arg);
 extern int fileport_makeport(int fd, mach_port_t* port);
@@ -703,7 +713,7 @@ int main(void) {
   {
     int ok = 1;
     int pfd[2] = {-1, -1};
-    if (pipe2(pfd, O_CLOEXEC | O_NONBLOCK) != 0 || pfd[0] < 0 || pfd[1] < 0) {
+    if (guest_pipe2(pfd, O_CLOEXEC | O_NONBLOCK) != 0 || pfd[0] < 0 || pfd[1] < 0) {
       ok = 0;
     } else {
       if (!(fcntl(pfd[0], F_GETFD) & FD_CLOEXEC) || !(fcntl(pfd[1], F_GETFD) & FD_CLOEXEC)) ok = 0;
@@ -716,30 +726,30 @@ int main(void) {
       close(pfd[1]);
     }
     int p0[2] = {-1, -1};
-    if (pipe2(p0, 0) != 0 || (fcntl(p0[0], F_GETFD) & FD_CLOEXEC) || (fcntl(p0[0], F_GETFL) & O_NONBLOCK)) ok = 0;
+    if (guest_pipe2(p0, 0) != 0 || (fcntl(p0[0], F_GETFD) & FD_CLOEXEC) || (fcntl(p0[0], F_GETFL) & O_NONBLOCK)) ok = 0;
     if (p0[0] >= 0) close(p0[0]);
     if (p0[1] >= 0) close(p0[1]);
 
     int pf[2] = {-1, -1};
-    if (pipe2(pf, O_CLOFORK) != 0) ok = 0;
+    if (guest_pipe2(pf, O_CLOFORK) != 0) ok = 0;
     if (pf[0] >= 0) close(pf[0]);
     if (pf[1] >= 0) close(pf[1]);
 
     int pbad[2] = {-1, -1};
     errno = 0;
-    if (pipe2(pbad, 0x1234) != -1 || errno != EINVAL) ok = 0;
+    if (guest_pipe2(pbad, 0x1234) != -1 || errno != EINVAL) ok = 0;
 
     int dp[2] = {-1, -1};
-    if (pipe2(dp, 0) == 0) {
+    if (guest_pipe2(dp, 0) == 0) {
       errno = 0;
-      if (dup3(dp[0], dp[0], 0) != -1 || errno != EINVAL) ok = 0;
+      if (guest_dup3(dp[0], dp[0], 0) != -1 || errno != EINVAL) ok = 0;
       errno = 0;
-      if (dup3(dp[0], dp[1] + 10, O_NONBLOCK) != -1 || errno != EINVAL) ok = 0;
+      if (guest_dup3(dp[0], dp[1] + 10, O_NONBLOCK) != -1 || errno != EINVAL) ok = 0;
       int dst = dp[1] + 10;
-      if (dup3(dp[0], dst, O_CLOEXEC) != dst || !(fcntl(dst, F_GETFD) & FD_CLOEXEC)) ok = 0;
+      if (guest_dup3(dp[0], dst, O_CLOEXEC) != dst || !(fcntl(dst, F_GETFD) & FD_CLOEXEC)) ok = 0;
       char c = 0;
       if (write(dp[1], "Q", 1) != 1 || read(dst, &c, 1) != 1 || c != 'Q') ok = 0;
-      if (dup3(dp[0], dst, 0) != dst || (fcntl(dst, F_GETFD) & FD_CLOEXEC)) ok = 0;
+      if (guest_dup3(dp[0], dst, 0) != dst || (fcntl(dst, F_GETFD) & FD_CLOEXEC)) ok = 0;
       close(dst);
       close(dp[0]);
       close(dp[1]);
