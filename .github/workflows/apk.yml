@@ -23,6 +23,11 @@
 # that) `ios` is skipped and `build` takes the kept parts. A new image of the Mac runner (its
 # macOS, its Xcode's build) is only met when one of those files next changes.
 #
+# What the Mac on this pool cannot build: guest/audio's CoreAudio server plug-in names
+# CoreAudio/AudioServerPlugIn.h, which the iOS SDK has from 27 on and 26.5 has not (the header is
+# macOS's), so `ios` stops there on the hosted image - before the Metal bundles, which have a
+# workflow of their own for that reason (bundle-macos.yml). The GPU path does not need this job.
+#
 # Signing: the repository secret ANDROID_KEYSTORE (build/debug.keystore, base64) signs with the
 # project's key, so a build installs over the last one. Without it (pull requests from forks)
 # a key made for the run signs it; neither a tag nor the beta is released that way.
