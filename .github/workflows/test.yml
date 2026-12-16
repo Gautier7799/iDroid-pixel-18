@@ -59,8 +59,13 @@ permissions:
 
 env:
   NDK_VERSION: 29.0.14206865
-  # What the hosted macos-26 image carries: Xcode 26.2 through 26.6. There is no xcode-27.
-  XCODE_VERSION: "26.6"
+  # Upstream's image, and the one the records and the SDK come from: macOS 27 and Xcode 27.2
+  # (the xcode-27 label, listed for public repositories in GitHub's hosted-runner table). The
+  # macos-26 image's Xcode 26.6 carries the iOS 26.5 SDK, which has neither the iOS 27 calls
+  # the guest tests make (pipe2, dup3, O_CLOFORK) nor a kernel that answers what
+  # tests/abi/expected was recorded on - necp's descriptor flags and tcp's negative linger
+  # differ, and both stopped this job on 2026-12-16.
+  XCODE_VERSION: "27.2"
   IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
 
 jobs:
@@ -423,26 +428,26 @@ jobs:
   guest-build:
     needs: [plan, guest-kept]
     if: needs.plan.outputs.guest == 'true' && needs.guest-kept.outputs.hit != 'true'
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/guest-programs
 
   # The Macs are few, and a job no runner picks up is cancelled at fifteen minutes: on
-  # 2026-12-16 the first two attempts spent 15m01s and 15m02s in the queue with no runner named,
-  # while every Linux job of the same run had one within seconds, and `guest` was skipped both
-  # times. Two more attempts cost a place in the queue each and end the need for a Mac once one
-  # of them runs: `guest` keeps build/guest under a key of the sources it is made from, so
-  # `guest-kept` finds it from the next run on. They are attempts, not an amnesty - if all three
-  # end cancelled or failed, the run is not green and `guest` does not run.
+  # 2026-12-16 two attempts of the macos-26 job spent 15m01s and 15m02s in the queue with no
+  # runner named, while every Linux job of the same run had one within seconds, and `guest` was
+  # skipped both times. Two more attempts cost a place in the queue each and end the need for a
+  # Mac once one of them runs: `guest` keeps build/guest under a key of the sources it is made
+  # from, so `guest-kept` finds it from the next run on. They are attempts, not an amnesty - if
+  # all three end cancelled or failed, the run is not green and `guest` does not run.
   guest-build-retry:
     needs: [plan, guest-kept, guest-build]
     if: >-
       !cancelled() && needs.plan.outputs.guest == 'true'
       && needs.guest-kept.outputs.hit != 'true'
       && (needs.guest-build.result == 'cancelled' || needs.guest-build.result == 'failure')
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
@@ -455,7 +460,7 @@ jobs:
       && needs.guest-kept.outputs.hit != 'true'
       && (needs.guest-build-retry.result == 'cancelled'
           || needs.guest-build-retry.result == 'failure')
-    runs-on: macos-26
+    runs-on: xcode-27
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
