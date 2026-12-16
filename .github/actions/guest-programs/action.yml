@@ -6,6 +6,12 @@
 name: Guest programs
 description: The installer's tests, the guest's programs and their ABI records, on a Mac
 
+inputs:
+  key:
+    description: The key of the guest programs (guest-kept's), for the copy kept in the release
+    required: false
+    default: ""
+
 runs:
   using: composite
   steps:
@@ -41,3 +47,21 @@ runs:
         path: build/guest/
         if-no-files-found: error
         overwrite: true
+
+    # Kept for every branch, not only the one this run is on: an asset per key in one release.
+    # Best effort - a token that cannot write (a pull request from a fork) leaves the run as it
+    # was, and the cache the caller saves is still there for its own branch.
+    - name: Keep the programs for every branch
+      if: success()
+      continue-on-error: true
+      shell: bash
+      env:
+        GH_TOKEN: ${{ github.token }}
+        KEY: ${{ inputs.key }}
+      run: |
+        [ -n "$KEY" ] || exit 0
+        tar -cf "$RUNNER_TEMP/$KEY.tar" -C build guest
+        gh release view guest-cache >/dev/null 2>&1 \
+          || gh release create guest-cache --title "Guest programs cache (CI)" \
+               --notes "One asset per key: the guest programs scripts/build-guest.sh made on a Mac, so that a branch needs no Mac for sources another branch has already built. Written by .github/actions/guest-programs; delete an asset to have it built again."
+        gh release upload guest-cache "$RUNNER_TEMP/$KEY.tar" --clobber
