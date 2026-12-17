@@ -24,6 +24,8 @@
     <!-- iOS's haptics (HapticLink). -->
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
+    <!-- The settings' updater (Updater): an update installs as a session of this package. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Where the phone is, for iOS's Location Services (LocationLink), while iDroid is in
          front: asked at the first start, never in the background. -->
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
@@ -147,5 +149,6 @@
                 <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
             </intent-filter>
         </provider>
+        <receiver android:name=".UpdaterReceiver" android:exported="false" />
     </application>
 </manifest>

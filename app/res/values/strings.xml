@@ -351,4 +351,16 @@
     <string name="running_channel">System running</string>
     <string name="running_title">iOS is running</string>
     <string name="running_text">Kept running in the background, so its notifications and timers go on.</string>
+    <string name="updater_title">System updater</string>
+    <string name="updater_idle">This build is %1$s.</string>
+    <string name="updater_check">Check</string>
+    <string name="updater_install">Download and install</string>
+    <string name="updater_checking">Asking GitHub for the newest release…</string>
+    <string name="updater_current">This is the newest build (%1$s).</string>
+    <string name="updater_available">Version %1$s is available: %2$s</string>
+    <string name="updater_downloading">Downloading %1$s…</string>
+    <string name="updater_verified">Verified %1$s: %2$d MB, sha256 %3$s…, signed with this app\'s key</string>
+    <string name="updater_key_mismatch">Not installed: that APK is signed with another key (%1$s). Installing it would delete this app\'s data and its installed system, so it is not offered.</string>
+    <string name="updater_unsigned">Not installed: that APK has no signer this app can read.</string>
+    <string name="updater_failed">Not done: %1$s</string>
 </resources>
