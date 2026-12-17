@@ -177,7 +177,7 @@ final class Updater {
         int id = pi.createSession(p);
         try (PackageInstaller.Session s = pi.openSession(id);
              InputStream in = new java.io.FileInputStream(apk);
-             OutputStream o = s.openWrite()) {
+             OutputStream o = s.openWrite("base.apk", 0, apk.length())) {
             byte[] buf = new byte[1 << 16];
             long total = 0;
             for (int n; (n = in.read(buf)) > 0; ) {
