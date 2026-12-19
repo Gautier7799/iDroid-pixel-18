@@ -17,8 +17,6 @@
 #include <time.h>
 #include <unistd.h>
 
-extern bool cameraEncoderStarting(void);
-
 #define TORCH_DEVICE "/dev/idroid-torch"
 #define TORCH_REQUEST_MAGIC 0x52544449u /* 'IDTR' */
 #define TORCH_STATUS_MAGIC 0x53544449u  /* 'IDTS' */
