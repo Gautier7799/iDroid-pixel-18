@@ -39,6 +39,8 @@ EXPECTED_HOST_ORDER = [
     "framehinttest",
     "swapimagestest",
     "displaysockettest",
+    "displaygatetest",
+    "frametracetest",
     "peerwatchtest",
     "keventidletest",
     "vulkanadapttest",
