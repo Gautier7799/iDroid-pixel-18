@@ -24,6 +24,7 @@ final class Kernel {
     private static final String TAG = "Pixdroid";
     private static final long PANEL_GONE_MS = 5000;  // for a killed system's panel link to close
     static final String DEFAULT_SERIAL = "F2LXJ0NN0D27";
+    static final String DYNAMIC_ISLAND = "dynamic_island_mode";
     private static final String DEFAULT_PAD_SERIAL = "F2LXJ0NN0J31";
     private static final String DEFAULT_MAC_SERIAL = "C02MAC00IDRD";
     static final int MAX_SERIAL_LENGTH = 32;
@@ -190,6 +191,12 @@ final class Kernel {
             if (display != null && !extra.contains("--phone-display")) {
                 cmd.add("--phone-display");
                 cmd.add(display.spec());
+            }
+            String island = c.getSharedPreferences("panel", Context.MODE_PRIVATE)
+                    .getString(DYNAMIC_ISLAND, "off");
+            if (!"off".equals(island) && !extra.contains("--dynamic-island")) {
+                cmd.add("--dynamic-island");
+                cmd.add(island);
             }
         } else if (device == Device.MAC) {
             int[] geom = Device.macPanelGeometry(c);
