@@ -52,6 +52,10 @@ HOST_TESTS="
   codesigntest
   sysctltest
   framehinttest
+  swapimagestest
+  displaysockettest
+  displaygatetest
+  frametracetest
   peerwatchtest
   keventidletest
   vulkanadapttest
@@ -160,6 +164,10 @@ if [ -x "$CXX" ]; then
   link_test codesigntest   tests/host/codesigntest.cpp
   link_test sysctltest     tests/host/sysctltest.cpp
   link_test framehinttest  tests/host/framehinttest.cpp -ldl
+  link_test swapimagestest tests/host/swapimagestest.cpp
+  link_test displaysockettest tests/host/displaysockettest.cpp
+  link_test displaygatetest tests/host/displaygatetest.cpp
+  link_test frametracetest tests/host/frametracetest.cpp
   link_test peerwatchtest  tests/host/peerwatchtest.cpp
   link_test keventidletest tests/host/keventidletest.cpp "$OBJ/kevent.o" "$OBJ/commpage.o" "$OBJ/counter.o" "$OBJ/darwin.o" "$OBJ/shm.o" "$OBJ/log.o"
   spawn "$(dirname "$CXX")/clang" --target=aarch64-linux-android33 -std=gnu11 -O2 -static \
@@ -246,6 +254,22 @@ fi
 if [ "$TARGET" = local ] && [ ! -x build/host/framehinttest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
     tests/host/framehinttest.cpp -o build/host/framehinttest
+fi
+if [ "$TARGET" = local ] && [ ! -x build/host/swapimagestest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
+    tests/host/swapimagestest.cpp -o build/host/swapimagestest
+fi
+if [ "$TARGET" = local ] && [ ! -x build/host/displaysockettest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
+    tests/host/displaysockettest.cpp -o build/host/displaysockettest
+fi
+if [ "$TARGET" = local ] && [ ! -x build/host/displaygatetest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
+    tests/host/displaygatetest.cpp -o build/host/displaygatetest
+fi
+if [ "$TARGET" = local ] && [ ! -x build/host/frametracetest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
+    tests/host/frametracetest.cpp -o build/host/frametracetest
 fi
 if [ "$TARGET" = local ] && [ ! -x build/host/peerwatchtest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \
