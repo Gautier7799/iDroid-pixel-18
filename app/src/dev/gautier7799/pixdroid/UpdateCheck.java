@@ -120,8 +120,8 @@ final class UpdateCheck {
             String error = null;
             if (!beta) {
                 try {
-                    Release latest = fetch("latest", false, current, chinese);
-                    if (compare(latest.version, current) > 0) newer = latest;
+                    Release latest = latest(current, chinese);
+                    if (latest != null && compare(latest.version, current) > 0) newer = latest;
                 } catch (Exception e) {
                     error = reason(e);
                 }
@@ -131,7 +131,12 @@ final class UpdateCheck {
                 int answered = 0;
                 for (boolean b : new boolean[]{false, true}) {
                     try {
-                        Release r = fetch(b ? "tags/" + BETA_TAG : "latest", b, current, chinese);
+                        Release r = b ? fetch("tags/" + BETA_TAG, true, current, chinese)
+                                : latest(current, chinese);
+                        if (r == null) {  // no release published yet: the beta still answers
+                            answered++;
+                            continue;
+                        }
                         answered++;
                         if (compareBuild(r.version, current) > 0 && (newer == null || compareBuild(r.version, newer.version) > 0))
                             newer = r;
@@ -226,7 +231,36 @@ final class UpdateCheck {
      * release's name ("Pixdroid beta 0.3-2-gabc1234"), its tag being always the same.
      */
     private static Release fetch(String which, boolean beta, String current, boolean chinese) throws Exception {
-        HttpURLConnection h = (HttpURLConnection) new URL(API + which).openConnection();
+        return release(get(API + which, current), beta, chinese);
+    }
+
+    /**
+     * The newest published release. GitHub's "latest" leaves out pre-releases, so a repository
+     * whose releases are all pre-releases answers 404 there; the list is asked instead, newest
+     * first. No release at all is not an error: there is nothing newer to offer.
+     */
+    private static Release latest(String current, boolean chinese) throws Exception {
+        try {
+            return fetch("latest", false, current, chinese);
+        } catch (java.io.IOException e) {
+            if (!"HTTP 404".equals(e.getMessage())) throw e;
+        }
+        JSONArray list = new JSONArray(get(API, current));
+        JSONObject j = newestRelease(list);
+        return j == null ? null : release(j, false, chinese);
+    }
+
+    /** The first entry of the list that is not a draft, or null: GitHub lists newest first. */
+    static JSONObject newestRelease(JSONArray list) {
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject j = list.optJSONObject(i);
+            if (j != null && !j.optBoolean("draft", false)) return j;
+        }
+        return null;
+    }
+
+    private static JSONObject get(String url, String current) throws Exception {
+        HttpURLConnection h = (HttpURLConnection) new URL(url).openConnection();
         h.setConnectTimeout(10_000);
         h.setReadTimeout(15_000);
         h.setRequestProperty("Accept", "application/vnd.github+json");
@@ -234,27 +268,30 @@ final class UpdateCheck {
         try {
             int code = h.getResponseCode();
             if (code != 200) throw new java.io.IOException("HTTP " + code);
-            JSONObject j = new JSONObject(read(h.getInputStream()));
-            String tag = j.getString("tag_name");
-            String page = j.optString("html_url", "https://github.com/" + REPO + "/releases/latest");
-            String download = page;
-            JSONArray assets = j.optJSONArray("assets");
-            for (int i = 0; assets != null && i < assets.length(); i++) {
-                JSONObject asset = assets.getJSONObject(i);
-                if (asset.optString("name").toLowerCase(Locale.ROOT).endsWith(".apk")) {
-                    download = asset.optString("browser_download_url", page);
-                    break;
-                }
-            }
-            String name = j.optString("name", tag);
-            String version = beta ? lastWord(name) : tag;
-            if (version.startsWith("v") || version.startsWith("V")) version = version.substring(1);
-            if (beta && (version.isEmpty() || !Character.isDigit(version.charAt(0))))
-                throw new java.io.IOException("beta without a version: " + name);
-            return new Release(version, name, notes(j.optString("body", ""), chinese), download, page, beta);
+            return new JSONObject(read(h.getInputStream()));
         } finally {
             h.disconnect();
         }
+    }
+
+    private static Release release(JSONObject j, boolean beta, boolean chinese) throws Exception {
+        String tag = j.getString("tag_name");
+        String page = j.optString("html_url", "https://github.com/" + REPO + "/releases/latest");
+        String download = page;
+        JSONArray assets = j.optJSONArray("assets");
+        for (int i = 0; assets != null && i < assets.length(); i++) {
+            JSONObject asset = assets.getJSONObject(i);
+            if (asset.optString("name").toLowerCase(Locale.ROOT).endsWith(".apk")) {
+                download = asset.optString("browser_download_url", page);
+                break;
+            }
+        }
+        String name = j.optString("name", tag);
+        String version = beta ? lastWord(name) : tag;
+        if (version.startsWith("v") || version.startsWith("V")) version = version.substring(1);
+        if (beta && (version.isEmpty() || !Character.isDigit(version.charAt(0))))
+            throw new java.io.IOException("beta without a version: " + name);
+        return new Release(version, name, notes(j.optString("body", ""), chinese), download, page, beta);
     }
 
     private static String lastWord(String s) {
