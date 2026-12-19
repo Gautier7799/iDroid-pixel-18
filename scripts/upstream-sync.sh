@@ -1,4 +1,5 @@
 #!/bin/bash
+# SPDX-License-Identifier: GPL-3.0-or-later
 # Lists what tiann/iDroid changed since the recorded sync point and sorts each
 # commit by what this fork may take: guest/gpu/app code ports directly, kernel
 # and app/jni changes need a decision, everything else is docs or tooling.
