@@ -291,6 +291,8 @@ jobs:
           java -cp "build/gpu-tests:$CP" dev.gautier7799.pixdroid.GpuDriverTest
           javac --release 8 -Xlint:-options -cp "$CP" -d build/gpu-tests tests/android/UpdateCheckTest.java
           java -cp "build/gpu-tests:$CP" dev.gautier7799.pixdroid.UpdateCheckTest
+          javac --release 8 -Xlint:-options -cp "$CP" -d build/gpu-tests tests/android/UpdateInstallTest.java
+          java -cp "build/gpu-tests:$CP" dev.gautier7799.pixdroid.UpdateInstallTest
 
       - name: Frame, microphone and guest path tests
         run: |

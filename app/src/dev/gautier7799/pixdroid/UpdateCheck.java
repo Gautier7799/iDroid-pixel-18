@@ -179,7 +179,7 @@ final class UpdateCheck {
             // Answered (a button, or back): not shown again in this process.
             b.setPositiveButton(R.string.update_download, (d, w) -> {
                 pending = null;
-                open(a, r.download);
+                UpdateInstall.start(a, r);
             });
             b.setOnCancelListener(d -> pending = null);
             b.setNegativeButton(R.string.update_later, (d, w) -> {
@@ -198,7 +198,7 @@ final class UpdateCheck {
                 });
             }
         } else {
-            b.setPositiveButton(R.string.update_download, (d, w) -> open(a, r.download));
+            b.setPositiveButton(R.string.update_download, (d, w) -> UpdateInstall.start(a, r));
             b.setNegativeButton(R.string.update_later, null);
             b.setNeutralButton(R.string.update_page, (d, w) -> open(a, r.page));
         }
