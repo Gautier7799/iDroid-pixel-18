@@ -11,6 +11,8 @@
     <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
     <!-- The panel link is a TCP socket on the loopback interface. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Updates install over the app, from the APK the release publishes (UpdateInstall). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <!-- Optional guest LAN access, requested from Settings on Android 17+. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK" />
     <!-- The first-run guide: the firmware's download (DownloadService) and the checks. -->

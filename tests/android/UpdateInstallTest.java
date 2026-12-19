@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+package dev.gautier7799.pixdroid;
+
+/** What may be installed over the app: a newer APK, from the release's own file. */
+public final class UpdateInstallTest {
+    public static void main(String[] args) {
+        if (!UpdateInstall.newer(10, 11)) throw new AssertionError("a newer version installs");
+        if (UpdateInstall.newer(11, 11)) throw new AssertionError("the same version does not");
+        if (UpdateInstall.newer(11, 10)) throw new AssertionError("an older version does not");
+
+        String apk = "https://github.com/Gautier7799/iDroid-pixel-18/releases/download/"
+                + "1.0-pixel8-linux/Pixdroid-61e1779.apk";
+        if (!UpdateInstall.apkUrl(apk)) throw new AssertionError("the release's APK is installable");
+        for (String other : new String[]{
+                "https://github.com/Gautier7799/iDroid-pixel-18/releases/tag/1.0-pixel8-linux",
+                "https://github.com/Gautier7799/iDroid-pixel-18/releases/latest",
+                "http://example.com/Pixdroid.apk",
+                "https://example.com/Pixdroid.apk.sha256",
+                ""}) {
+            if (UpdateInstall.apkUrl(other)) throw new AssertionError("not an APK: " + other);
+        }
+        if (UpdateInstall.apkUrl(null)) throw new AssertionError("not an APK: null");
+        System.out.println("UpdateInstallTest: ok");
+    }
+}
