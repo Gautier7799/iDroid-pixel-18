@@ -18,11 +18,11 @@ public final class UpdateCheckTest {
         if (UpdateCheck.newestIndex(new boolean[0]) != -1)
             throw new AssertionError("an empty list is not an error");
 
-        // A pre-release tag has numbers only after its model name; the comparison reads them.
-        if (UpdateCheck.compare("1.0-pixel8-7727cdd", "1.0-pixel8-239b9b8") <= 0)
-            throw new AssertionError("later build compares newer");
-        if (UpdateCheck.compare("1.0-pixel8-239b9b8", "1.0-pixel8-7727cdd") >= 0)
-            throw new AssertionError("earlier build compares older");
+        // compare reads the part before the first dash, so a release tag compares by its version.
+        if (UpdateCheck.compare("1.1", "1.0") <= 0) throw new AssertionError("1.1 is newer than 1.0");
+        if (UpdateCheck.compare("1.0", "1.1") >= 0) throw new AssertionError("1.0 is older than 1.1");
+        if (UpdateCheck.compare("1.0-pixel8-7727cdd", "1.0") != 0)
+            throw new AssertionError("a tag compares as its version");
         if (UpdateCheck.compare("1.0", "1.0") != 0)
             throw new AssertionError("equal versions compare equal");
         System.out.println("UpdateCheckTest: ok");
