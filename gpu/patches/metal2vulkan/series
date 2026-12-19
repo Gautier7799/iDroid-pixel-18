@@ -42,3 +42,5 @@ Allow-unordered-in-place-shader-blends-on-RGB10A8_2P.patch
 A-nearest-pixel-sampler-s-run-time-offset-moves-its-.patch
 A-declared-heap-that-no-command-reaches-by-address-i.patch
 Refresh-the-runtime-fingerprint-API-and-shader-table.patch
+Runtime-disable-AFBC-on-2D-color-OPTIMAL-images-for-.patch
+Runtime-keep-declared-Shared-heap-coherence-on-Mali-.patch
