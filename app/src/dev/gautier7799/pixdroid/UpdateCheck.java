@@ -250,13 +250,21 @@ final class UpdateCheck {
         return j == null ? null : release(j, false, chinese);
     }
 
-    /** The first entry of the list that is not a draft, or null: GitHub lists newest first. */
+    /** The first entry that is not a draft, or null: GitHub lists releases newest first. */
     static JSONObject newestRelease(JSONArray list) {
-        for (int i = 0; i < list.length(); i++) {
+        boolean[] drafts = new boolean[list.length()];
+        for (int i = 0; i < drafts.length; i++) {
             JSONObject j = list.optJSONObject(i);
-            if (j != null && !j.optBoolean("draft", false)) return j;
+            drafts[i] = j == null || j.optBoolean("draft", false);
         }
-        return null;
+        int i = newestIndex(drafts);
+        return i < 0 ? null : list.optJSONObject(i);
+    }
+
+    /** Where the newest published release is in the list, or -1 when there is none. */
+    static int newestIndex(boolean[] drafts) {
+        for (int i = 0; i < drafts.length; i++) if (!drafts[i]) return i;
+        return -1;
     }
 
     private static JSONObject get(String url, String current) throws Exception {
