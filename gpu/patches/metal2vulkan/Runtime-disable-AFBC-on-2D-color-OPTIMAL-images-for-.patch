@@ -23,7 +23,7 @@ Signed-off-by: cao5555 <cao5555@users.noreply.github.com>
  5 files changed, 68 insertions(+), 1 deletion(-)
 
 diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
-index fe1bdb08e48398aa8624c9218ad6f972cec69adc..6109f008eec68d03c9bf875e7da4a91ee8e1cb5f 100644
+index 0249c6c56b593d03d8cc0bb2c98219a9d466348a..99e45e1b0278b3dbd1402cc3cdbbdeecf3b9e5d1 100644
 --- a/crates/metal2vulkan-runtime/src/device.rs
 +++ b/crates/metal2vulkan-runtime/src/device.rs
 @@ -332,6 +332,9 @@ pub(crate) struct Core {
@@ -36,7 +36,7 @@ index fe1bdb08e48398aa8624c9218ad6f972cec69adc..6109f008eec68d03c9bf875e7da4a91e
      /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
      /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
      pub(crate) fault: Option<ash::ext::device_fault::Device>,
-@@ -1264,6 +1267,9 @@ impl Device {
+@@ -1270,6 +1273,9 @@ impl Device {
              multi_viewport: capabilities.features.core.multi_viewport == vk::TRUE,
              render_passes,
              pipeline_libraries: capabilities.pipeline_libraries,
@@ -111,10 +111,10 @@ index 34fac806f86656def1a516df1a4bf1ed6131ef96..c90ff94912ecc9e3d1700b2796ba5e2a
  /// graphics pipeline libraries where Vulkan names AMD's open-source driver, and no row elsewhere.
  /// Its capabilities line is printed, for the leg's log.
 diff --git a/crates/metal2vulkan-runtime/src/texture.rs b/crates/metal2vulkan-runtime/src/texture.rs
-index 57232732d91734fb41c5ab9e12c2eecd57e27f47..7e1bf2d139037219ca4213885ead92398ac6d0c7 100644
+index 9149c15555d43af50785c6d937a66ad3c52af67c..87b2154e0e0b600ea9f5f24a63a015f36a3fe3c9 100644
 --- a/crates/metal2vulkan-runtime/src/texture.rs
 +++ b/crates/metal2vulkan-runtime/src/texture.rs
-@@ -5897,7 +5897,37 @@ impl Made {
+@@ -5900,7 +5900,37 @@ impl Made {
      ) -> Result<Objects, Unmade> {
          let device = &core.device;
          let mut list = plan.format_list();

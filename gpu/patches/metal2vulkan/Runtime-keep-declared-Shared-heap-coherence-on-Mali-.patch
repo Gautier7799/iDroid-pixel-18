@@ -22,10 +22,10 @@ Signed-off-by: cao5555 <cao5555@users.noreply.github.com>
  6 files changed, 48 insertions(+), 3 deletions(-)
 
 diff --git a/crates/metal2vulkan-runtime/src/command.rs b/crates/metal2vulkan-runtime/src/command.rs
-index cfd58810a61e48c88768afafede1f6b3f0123793..a6a7f0600c372fcc2a75250d546a1245133a9d4e 100644
+index ad2fbf54acbd78872a385fb8d7b3bc22df233057..1173c807923a580e2e96a9e8fd4a81a99f81cd2e 100644
 --- a/crates/metal2vulkan-runtime/src/command.rs
 +++ b/crates/metal2vulkan-runtime/src/command.rs
-@@ -1950,8 +1950,17 @@ impl Building {
+@@ -2016,8 +2016,17 @@ impl Building {
      /// through addresses alone (`crate::coherence`).
      pub(crate) fn declare_heap(&mut self, heap: &Arc<Block>) {
          self.keep_block(heap);
@@ -46,7 +46,7 @@ index cfd58810a61e48c88768afafede1f6b3f0123793..a6a7f0600c372fcc2a75250d546a1245
      }
  
 diff --git a/crates/metal2vulkan-runtime/src/device.rs b/crates/metal2vulkan-runtime/src/device.rs
-index 6109f008eec68d03c9bf875e7da4a91ee8e1cb5f..d1558ef655a7299b1001e0c27e2e1152b1e9cf32 100644
+index 99e45e1b0278b3dbd1402cc3cdbbdeecf3b9e5d1..5bf1cf7286b3b551cc3f3fcaa951b8eed3485a30 100644
 --- a/crates/metal2vulkan-runtime/src/device.rs
 +++ b/crates/metal2vulkan-runtime/src/device.rs
 @@ -335,6 +335,9 @@ pub(crate) struct Core {
@@ -59,7 +59,7 @@ index 6109f008eec68d03c9bf875e7da4a91ee8e1cb5f..d1558ef655a7299b1001e0c27e2e1152
      /// `VK_EXT_device_fault`'s command, where device creation enabled it (where the device lists
      /// it): a lost device's fault report, read once, at its first loss (`crate::fault`).
      pub(crate) fault: Option<ash::ext::device_fault::Device>,
-@@ -1270,6 +1273,9 @@ impl Device {
+@@ -1276,6 +1279,9 @@ impl Device {
              avoid_optimal_color_afbc: capabilities
                  .driver_bugs
                  .contains(&floor::DriverBug::OptimalColorAfbc),
@@ -133,7 +133,7 @@ index c90ff94912ecc9e3d1700b2796ba5e2a4b70e1bb..8ec2983f72453c07dfb83befd601d5e5
  /// graphics pipeline libraries where Vulkan names AMD's open-source driver, and no row elsewhere.
  /// Its capabilities line is printed, for the leg's log.
 diff --git a/crates/metal2vulkan/src/cache/mod.rs b/crates/metal2vulkan/src/cache/mod.rs
-index 68fdad10e3ddd922b8e62fe6010cdb214bedb170..b5010d2107515d27bb117273a331d2b585cde6bf 100644
+index 92c5d2f5440199c069820f272a728a004e1275a0..6c752cc88ccc166b430c39efeb2a22891d02d3ec 100644
 --- a/crates/metal2vulkan/src/cache/mod.rs
 +++ b/crates/metal2vulkan/src/cache/mod.rs
 @@ -93,7 +93,7 @@ pub const ARTIFACT_FORMAT_VERSION: u32 = 633;
