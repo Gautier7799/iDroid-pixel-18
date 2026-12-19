@@ -37,6 +37,8 @@ EXPECTED_HOST_ORDER = [
     "codesigntest",
     "sysctltest",
     "framehinttest",
+    "swapimagestest",
+    "displaysockettest",
     "peerwatchtest",
     "keventidletest",
     "vulkanadapttest",
