@@ -29,7 +29,6 @@
 
 #include "battery.h"
 #include "commpage.h"
-#include "device_id.h"
 #include "frame_pace.h"
 #include "frame_phase.h"
 #include "gen/island_phones.inc"
