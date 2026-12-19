@@ -371,6 +371,25 @@ public final class SettingsActivity extends Activity {
                     getString(R.string.phone_pixel_perfect_detail),
                     prefs.getBoolean(PhoneDisplay.PIXEL_PERFECT, false),
                     (button, checked) -> prefs.edit().putBoolean(PhoneDisplay.PIXEL_PERFECT, checked).apply());
+            String islandLabel = getString(R.string.settings_dynamic_island);
+            String[] islands = {getString(R.string.settings_dynamic_island_off),
+                    getString(R.string.settings_dynamic_island_activities),
+                    getString(R.string.settings_dynamic_island_always)};
+            String[] islandModes = {"off", "activities", "always"};
+            android.content.SharedPreferences panelPrefs = getSharedPreferences("panel", MODE_PRIVATE);
+            int islandNow = Math.max(0,
+                    java.util.Arrays.asList(islandModes).indexOf(panelPrefs.getString(Kernel.DYNAMIC_ISLAND, "off")));
+            LinearLayout islandGroup = group(null);
+            row(islandGroup, islandLabel, islands[islandNow], v -> {
+                int currentSelected = Math.max(0, java.util.Arrays.asList(islandModes)
+                        .indexOf(panelPrefs.getString(Kernel.DYNAMIC_ISLAND, "off")));
+                ui.choose(islandLabel, islands, currentSelected, which -> {
+                    if (which == currentSelected) return;
+                    panelPrefs.edit().putString(Kernel.DYNAMIC_ISLAND, islandModes[which]).apply();
+                    render();
+                });
+            });
+            ui.footer(islandGroup, getString(R.string.settings_dynamic_island_detail));
         }
         g = group(getString(R.string.panel_brightness));
         android.widget.SeekBar brightness = new android.widget.SeekBar(this);
