@@ -261,10 +261,23 @@ if [ -e .git ] && revision=$(git describe --always --exclude='*' --abbrev=64 --d
   (cd "$O" && zip -q base.apk assets/revision.txt)
 fi
 "$ZIPALIGN" -f 4 "$O/base.apk" "$O/aligned.apk"
-# One signing key for every build, so a new build installs over the last one.
-KS=build/debug.keystore
-[ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias debug -keyalg RSA \
-  -keysize 2048 -validity 10000 -dname "CN=iDroid debug" >/dev/null 2>&1
-"$APKSIGNER" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out "$O/idroid.apk" "$O/aligned.apk"
+# One signing key for every build, so a new build installs over the last one. CI brings it in
+# from the ANDROID_KEYSTORE secret; a build that ships refuses to make one up (PIXDROID_REQUIRE_KEY
+# =1), because a key made here is a new app identity and no install can update across it.
+KS=${PIXDROID_KEYSTORE:-build/debug.keystore}
+STORE_PASS=${PIXDROID_STORE_PASS:-android}
+KEY_PASS=${PIXDROID_KEY_PASS:-$STORE_PASS}
+ALIAS=${PIXDROID_KEY_ALIAS:-debug}
+if [ ! -f "$KS" ]; then
+  if [ "${PIXDROID_REQUIRE_KEY:-0}" = 1 ]; then
+    echo "build-apk.sh: no signing key at $KS: the build needs the project's key" >&2
+    echo "build-apk.sh: set ANDROID_KEYSTORE (base64 of the keystore) and ANDROID_KEYSTORE_PASSWORD" >&2
+    exit 1
+  fi
+  keytool -genkeypair -keystore "$KS" -storepass "$STORE_PASS" -keypass "$KEY_PASS" -alias "$ALIAS" \
+    -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=iDroid debug" >/dev/null 2>&1
+fi
+"$APKSIGNER" sign --ks "$KS" --ks-key-alias "$ALIAS" --ks-pass "pass:$STORE_PASS" \
+  --key-pass "pass:$KEY_PASS" --out "$O/idroid.apk" "$O/aligned.apk"
 ls -l "$O/idroid.apk"
 echo "build-apk.sh: version $VERSION_NAME ($VERSION_CODE)"
