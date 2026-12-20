@@ -272,6 +272,12 @@ public final class MainActivity extends Activity {
         if (hasWindowFocus()) GuestClipboard.onPanelFocus(this);
         Installer.handle(this, intent);
         handleQuickActions(intent);
+        // A Home press from Android, this app being the launcher: iOS's own Home Screen. The
+        // session, its apps and SpringBoard are the ones that already run - nothing restarts.
+        if (android.content.Intent.ACTION_MAIN.equals(intent.getAction())
+                && intent.hasCategory(android.content.Intent.CATEGORY_HOME) && panel.showsIos()) {
+            panel.home();
+        }
     }
 
     private void handleQuickActions(android.content.Intent intent) {
