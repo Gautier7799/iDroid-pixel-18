@@ -31,15 +31,23 @@ def matches(actual, expected):
     return a is not None and a == e
 
 
+def parse_apksigner(output):
+    """The signer's digest from `apksigner verify --print-certs`.
+
+    apksigner prints it as bare hex; some builds print it with colons. Both are the same digest.
+    """
+    found = re.search(r"certificate SHA-256 digest:\s*([0-9a-fA-F:]+)", output)
+    if not found:
+        raise RuntimeError("apksigner printed no SHA-256 digest")
+    return found.group(1)
+
+
 def from_apksigner(apk, apksigner):
     out = subprocess.run([apksigner, "verify", "--print-certs", apk],
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     if out.returncode != 0:
         raise RuntimeError(out.stdout.strip()[:400])
-    found = re.search(r"certificate SHA-256 digest:\s*([0-9a-fA-F]+)", out.stdout)
-    if not found:
-        raise RuntimeError("apksigner printed no SHA-256 digest")
-    return found.group(1)
+    return parse_apksigner(out.stdout)
 
 
 def from_meta_inf(apk):

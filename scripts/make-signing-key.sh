@@ -6,6 +6,9 @@
 #
 #   scripts/make-signing-key.sh            # writes pixdroid-signing.jks here
 #
+# It runs on the machine that keeps the backup: Termux (pkg install openjdk-17 gh) or a desktop.
+# keytool asks for the password, so it never reaches the shell history.
+#
 # Then, once, in the repository:
 #   base64 < pixdroid-signing.jks | tr -d '\n' | gh secret set ANDROID_KEYSTORE
 #   gh secret set ANDROID_KEYSTORE_PASSWORD      # paste the password when asked
@@ -28,6 +31,7 @@ fi
 
 keytool -genkeypair -keystore "$OUT" -alias "$ALIAS" -keyalg RSA -keysize 4096 \
   -validity 10000 -storetype PKCS12 -dname "CN=Pixdroid, O=Pixdroid"
+chmod 600 "$OUT"
 
 echo
 echo "The certificate this project now ships with:"

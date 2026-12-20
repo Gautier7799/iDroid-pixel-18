@@ -40,6 +40,23 @@ class CheckApkSignatureTest(unittest.TestCase):
         self.assertFalse(self.m.matches(OTHER, CERT))
         self.assertFalse(self.m.matches("", CERT))
 
+    def test_the_digest_is_read_from_apksigner_output(self):
+        output = (
+            "Signer #1 certificate DN: CN=Pixdroid, O=Pixdroid\n"
+            "Signer #1 certificate SHA-256 digest: "
+            + CERT.replace(":", "").lower() + "\n"
+            "Signer #1 certificate SHA-1 digest: 2f3c1a0b\n"
+            "Signer #1 certificate MD5 digest: abcd\n")
+        self.assertEqual(self.m.normalize(self.m.parse_apksigner(output)), CERT)
+
+    def test_a_digest_written_with_colons_is_the_same_digest(self):
+        output = "Signer #1 certificate SHA-256 digest: " + CERT + "\n"
+        self.assertEqual(self.m.normalize(self.m.parse_apksigner(output)), CERT)
+
+    def test_apksigner_output_without_a_digest_is_an_error(self):
+        with self.assertRaises(RuntimeError):
+            self.m.parse_apksigner("DOES NOT VERIFY")
+
     def test_a_missing_expected_value_is_an_error_not_a_pass(self):
         self.assertEqual(self.m.main(["--apk", "x.apk", "--expect", ""]), 2)
 

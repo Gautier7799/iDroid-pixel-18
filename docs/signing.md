@@ -19,6 +19,46 @@ scripts/make-signing-key.sh
 It writes `pixdroid-signing.jks` and prints the certificate's SHA-256. That file and its password
 are the app's identity: two copies, off the machine, never in the repository.
 
+## On Termux
+
+```sh
+pkg install openjdk-17 gh
+git clone https://github.com/Gautier7799/iDroid-pixel-18 && cd iDroid-pixel-18
+sh scripts/make-signing-key.sh          # asks for a password; prints the SHA-256
+```
+
+The script writes `pixdroid-signing.jks` with mode 600, refuses to overwrite an existing one, and
+never takes the password on its command line, so it does not reach the shell history.
+
+## Backup and restore
+
+The keystore and its password are the app's identity. Copy the file to two places that are not
+this phone (a password manager's file attachment, an encrypted drive, a second device):
+
+```sh
+cp pixdroid-signing.jks /path/to/backup/pixdroid-signing.jks
+# and keep the password in the password manager, not next to the file
+```
+
+Restore, on any machine:
+
+```sh
+cp /path/to/backup/pixdroid-signing.jks .
+keytool -list -v -keystore pixdroid-signing.jks -alias pixdroid | grep SHA256
+# the SHA-256 must equal SIGNING_CERT_SHA256, or the backup is not the one in use
+```
+
+Losing both copies means no future build installs over the last one; nothing can recover it.
+
+## Checking that a build carries it
+
+```sh
+apksigner verify --print-certs Pixdroid-abc1234.apk | grep SHA-256
+python3 scripts/check-apk-signature.py --apk Pixdroid-abc1234.apk --expect "$(gh variable get SIGNING_CERT_SHA256)"
+```
+
+The same check runs in `apk.yml` as **Signature**, before anything is uploaded.
+
 ## The repository
 
 | Name | Kind | What it holds |
