@@ -10,10 +10,11 @@ certificates, and none of their private keys was kept.
 
 ## The key
 
-Made once, on a machine that keeps the backup:
+Made once, on a machine that keeps the backup, outside the repository:
 
 ```sh
-scripts/make-signing-key.sh
+mkdir -p ~/pixdroid-key && cd ~/pixdroid-key
+/path/to/iDroid-pixel-18/scripts/make-signing-key.sh
 ```
 
 It writes `pixdroid-signing.jks` and prints the certificate's SHA-256. That file and its password
@@ -29,11 +30,16 @@ are the app's identity: two copies, off the machine, never in the repository.
 | `ANDROID_KEY_ALIAS` | secret | the alias, `pixdroid` |
 | `SIGNING_CERT_SHA256` | variable | the certificate's SHA-256, public |
 
+The keystore is PKCS12: one password for the store and the key, so `ANDROID_KEYSTORE_PASSWORD`
+and `ANDROID_KEY_PASSWORD` hold the same value. Set both, not one: `apk.yml` passes each to
+`build-apk.sh` separately.
+
 ```sh
 base64 < pixdroid-signing.jks | tr -d '\n' | gh secret set ANDROID_KEYSTORE
-gh secret set ANDROID_KEYSTORE_PASSWORD
+gh secret set ANDROID_KEYSTORE_PASSWORD      # paste when asked; never on the command line
+gh secret set ANDROID_KEY_PASSWORD           # the same value
 gh secret set ANDROID_KEY_ALIAS --body pixdroid
-gh variable set SIGNING_CERT_SHA256 --body "AA:BB:..."
+gh variable set SIGNING_CERT_SHA256 --body "AA:BB:..."   # the SHA-256 the script printed
 ```
 
 ## What CI enforces
@@ -43,6 +49,10 @@ gh variable set SIGNING_CERT_SHA256 --body "AA:BB:..."
 - `scripts/build-apk.sh` fails instead of making a key when `PIXDROID_REQUIRE_KEY=1`, which CI sets.
 - `apk.yml` fails at **Signature** when the APK's certificate is not `SIGNING_CERT_SHA256`, before
   anything is uploaded or published.
+- `apk-linux.yml` enforces the same two gates, so the Linux package cannot ship with a key made
+  for the run either.
+- `.gitignore` refuses `*.jks`, `*.keystore` and `pixdroid-signing.jks`, and
+  `make-signing-key.sh` refuses to write a keystore into a directory where git would track it.
 
 A local build without the secret still makes a throwaway key, so development works; that APK is
 not published and installs over nothing.
