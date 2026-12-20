@@ -1,6 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
+#include <fcntl.h>
 #include <string_view>
+#include <unistd.h>
+
+#include <cstdint>
+#include <cstring>
 
 #include "trap.h"
 
