@@ -223,6 +223,7 @@ public final class MainActivity extends Activity {
         link = new PanelLink(panel, this);
         panel.setLink(link);
         if (device.ios()) LocationLink.ask(this);  // where it is, for iOS's Location Services (asked once)
+        if (device.ios()) CallLink.ask(this);       // the state of the phone's calls (asked once)
         if (device.ios()) {
             homeReady = new HomeReady(this, panel, new GuestShare(this, device.home(this)), () -> {
                 if (orientationLock != null) orientationLock.onHomeReady();
@@ -817,6 +818,7 @@ public final class MainActivity extends Activity {
         if (macExternal != null) macExternal.start();
         if (Device.current(this) == Device.PHONE) motionLink = MotionLink.start(this);
         if (Device.current(this).ios()) LocationLink.start(this);  // while Pixdroid is in front (where the permission is granted)
+        if (Device.current(this).ios()) CallLink.start(this);       // the same, for the phone's calls
         // What iOS puts in On My iPhone > Send to Android, in Download/iOS.
         if (Device.current(this).ios()) SendToAndroid.start(this);
     }
@@ -1002,6 +1004,8 @@ public final class MainActivity extends Activity {
             camera.permissionResult(results.length != 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
         else if (request == LocationLink.REQUEST && Device.current(this).ios())
             LocationLink.start(this);
+        else if (request == CallLink.REQUEST && Device.current(this).ios())
+            CallLink.start(this);
     }
 
     /** Seeds macOS with Android's current media volume whenever the volume link connects. */
@@ -1096,6 +1100,7 @@ public final class MainActivity extends Activity {
         if (macControls != null) macControls.releaseAllKeys();
         if (motionLink != null) { motionLink.release(); motionLink = null; }
         LocationLink.stop(this);
+        CallLink.stop(this);
         if (displayManager != null) displayManager.unregisterDisplayListener(displayListener);
         if (orientationLock != null) orientationLock.stop();
         if (camera != null) camera.pause();
