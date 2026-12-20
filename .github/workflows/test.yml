@@ -161,6 +161,7 @@ jobs:
           python3 tests/android/test_translations.py
           python3 scripts/check-translations.py
           python3 tests/host/test_check_apk_gpu.py
+          python3 tests/host/test_camera_preview_layer.py
           python3 tests/host/test_gpu_bundle_provenance.py
       # The scripts also run under macOS's /bin/bash, 3.2 (the APK workflow, a developer's Mac),
       # which does not read everything a newer bash does (a case inside a command substitution).
