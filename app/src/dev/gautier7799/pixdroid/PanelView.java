@@ -1523,6 +1523,19 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
     }
 
     /** Whether iOS's Home Screen is up, its boot screen gone (HomeReady). Any thread. */
+    /**
+     * Frees the cursor's bitmap when the system asks for memory. The next cursor update makes it
+     * again; the frame, the link and the guest's session are not touched.
+     */
+    void dropCursorBitmap() {
+        synchronized (lock) {
+            if (cursorBitmap != null) {
+                cursorBitmap.recycle();
+                cursorBitmap = null;
+            }
+        }
+    }
+
     void onReady(boolean isReady, long markerStamp) {
         boolean respringResync = false;
         synchronized (lock) {

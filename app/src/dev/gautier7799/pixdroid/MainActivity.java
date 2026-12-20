@@ -663,6 +663,16 @@ public final class MainActivity extends Activity {
     }
 
     @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        // The guest's memory belongs to its own process; here only what the app can make again
+        // goes. Nothing the session needs is released.
+        if (level >= android.content.ComponentCallbacks2.TRIM_MEMORY_RUNNING_LOW && panel != null) {
+            panel.dropCursorBitmap();
+        }
+    }
+
+    @Override
     public void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
         if (link != null) link.refreshDisplayRotation();
