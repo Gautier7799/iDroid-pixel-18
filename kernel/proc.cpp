@@ -293,8 +293,16 @@ int guest_env(const char* gpath, const char** out) {
     for (int i = 0; i < n; ++i)
       if (std::string_view(out[i]).starts_with("DYLD_INSERT_LIBRARIES=")) return n;
     char host[path::kMax];
-    if (path::resolve("/usr/libexec/idroid-callui.dylib", true, host) == 0 && macho::is_dylib(host))
-      out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-callui.dylib";
+    if (path::resolve("/usr/libexec/idroid-callui.dylib", true, host) == 0) {
+      // Only a library dyld can load: the variable is fatal when it names anything else, and the
+      // process it would fault is SpringBoard.
+      int fd = open(host, O_RDONLY | O_CLOEXEC);
+      if (fd >= 0) {
+        const bool library = macho::is_dylib(fd);
+        close(fd);
+        if (library) out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-callui.dylib";
+      }
+    }
   }
   // Leave explicit developer overrides alone, including those used for tracing.
   if (identity::phone() && panel::motion_client(gpath)) {

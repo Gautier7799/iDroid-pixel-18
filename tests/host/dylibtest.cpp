@@ -27,6 +27,15 @@ static void write_file(const char* path, const unsigned char* bytes, size_t n) {
   close(fd);
 }
 
+// The call site opens the file; what is tested here is the header's answer.
+static bool is_dylib(const char* path) {
+  int fd = open(path, O_RDONLY);
+  if (fd < 0) return false;
+  const bool library = macho::is_dylib(fd);
+  close(fd);
+  return library;
+}
+
 int main() {
   unsigned char header[32] = {0};
   const uint32_t magic64 = 0xfeedfacf, magic32 = 0xfeedface, dylib = 6, exec_type = 2;
@@ -36,25 +45,25 @@ int main() {
   memcpy(header, &magic64, 4);
   memcpy(header + 12, &dylib, 4);
   write_file(path, header, sizeof header);
-  check(macho::is_dylib(path), "an arm64 library is a library");
+  check(is_dylib(path), "an arm64 library is a library");
 
   memcpy(header + 12, &exec_type, 4);
   write_file(path, header, sizeof header);
-  check(!macho::is_dylib(path), "an executable is not");
+  check(!is_dylib(path), "an executable is not");
 
   memcpy(header, &magic32, 4);
   memcpy(header + 12, &dylib, 4);
   write_file(path, header, sizeof header);
-  check(!macho::is_dylib(path), "a 32-bit file is not one this phone can load");
+  check(!is_dylib(path), "a 32-bit file is not one this phone can load");
 
   memcpy(header, &magic64, 4);
   write_file(path, header, 8);
-  check(!macho::is_dylib(path), "a truncated file is not");
+  check(!is_dylib(path), "a truncated file is not");
 
   write_file(path, header, 0);
-  check(!macho::is_dylib(path), "an empty file is not");
+  check(!is_dylib(path), "an empty file is not");
 
-  check(!macho::is_dylib("/tmp/idroid-dylibtest-missing"), "a file that is not there is not");
+  check(!is_dylib("/tmp/idroid-dylibtest-missing"), "a file that is not there is not");
 
   unlink(path);
   printf("dylibtest: %d failure(s)\n", failures);
