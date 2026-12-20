@@ -466,7 +466,12 @@ public final class SettingsActivity extends Activity {
                     (button, checked) -> prefs.edit().putBoolean(CameraLink.ENABLED, checked).apply());
             ui.switchRow(guest, getString(R.string.settings_lock_screen), getString(R.string.settings_lock_screen_detail),
                     prefs.getBoolean(GuestLockScreen.ENABLED, true),
-                    (button, checked) -> prefs.edit().putBoolean(GuestLockScreen.ENABLED, checked).apply());
+                    (button, checked) -> {
+                        prefs.edit().putBoolean(GuestLockScreen.ENABLED, checked).apply();
+                        // SpringBoard reads this managed preference when it starts, so write it
+                        // now: the next start follows the switch, not only the next install.
+                        GuestLockScreen.apply(new java.io.File(Kernel.home(this), "root"), checked);
+                    });
             if (prefs.getBoolean(CameraLink.HAS_WIDE, false))
                 ui.switchRow(guest, getString(R.string.camera_wide), getString(R.string.camera_wide_detail),
                         prefs.getBoolean(CameraLink.PREFER_WIDE, false),
