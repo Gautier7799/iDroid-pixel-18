@@ -32,6 +32,7 @@
 #include <vector>
 
 #include "battery.h"
+#include "calls.h"
 #include "sensors.h"
 #include "log.h"
 #include "pidfd.h"
@@ -521,6 +522,7 @@ void* listen_main(void*) {
 
 constexpr uint32_t kBatteryMagic = 0x54424449;   // 'IDBT'
 constexpr uint32_t kLocationMagic = 0x434c4449;  // 'IDLC' (kernel/sensors.h)
+constexpr uint32_t kCallMagic = 0x4c434449;      // 'IDCL' (kernel/calls.h)
 std::mutex g_battery_fds_lock;
 int g_battery_listener = -1;
 int g_battery_client = -1;
@@ -575,6 +577,7 @@ void* battery_main(void*) {
         if (need == 4) {
           if (magic == kBatteryMagic) need += sizeof(battery::Report);
           else if (magic == kLocationMagic) need += sizeof(sensors::Report);
+          else if (magic == kCallMagic) need += sizeof(uint32_t);
           else break;
           continue;
         }
@@ -584,6 +587,10 @@ void* battery_main(void*) {
           battery::Report reading;
           memcpy(&reading, record + 4, sizeof reading);
           if (valid_battery_report(reading)) battery::report(reading);
+        } else if (magic == kCallMagic) {
+          uint32_t state;
+          memcpy(&state, record + 4, sizeof state);
+          calls::report(state);
         } else {
           sensors::Report report;
           memcpy(&report, record + 4, sizeof report);

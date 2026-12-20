@@ -22,6 +22,7 @@
 #include "log.h"
 #include "memobj.h"
 #include "proc.h"
+#include "calls.h"
 #include "sensors.h"
 #include "sysctl_reply.h"
 #include "trap.h"
@@ -314,6 +315,7 @@ struct Dyn { char name[96]; uint8_t val[256]; uint32_t len; bool set; };
 constexpr int kDynBase = 0x2000;  // OIDs {kDynBase + index} for these
 constexpr char kIfCountName[] = "net.link.generic.system.ifcount";
 constexpr int kIfCountOid[] = {4, 18, 0, 1, 1};  // Darwin net/if_mib.h
+constexpr int kCallOid = 0x1ffc;      // net.idroid.call (bypassing g_dyn)
 constexpr int kLocationOid = 0x1ffd;  // net.idroid.location (bypassing g_dyn)
 constexpr int kResolve4Oid = 0x1fff;  // net.idroid.resolve4 (bypassing g_dyn)
 constexpr int kProcCpuType = 0x1ffe;  // sysctl.proc_cputype, optionally followed by a guest PID
@@ -407,6 +409,34 @@ Sys location_value(const uint64_t* a) {
   uint64_t sz = sizeof v;
   return copy_out(a[3], &sz, sizeof sz) ? Sys::ok() : Sys::fail(d::EFAULT_);
 }
+constexpr char kCallName[] = "net.idroid.call";
+
+// net.idroid.call: the phone's call state (kernel/calls.h), read only, and only the state:
+// u32 state (0 idle, 1 ringing, 2 off hook), u32 count of reports. ENOENT before the app
+// reports one.
+Sys call_value(const uint64_t* a) {
+  struct __attribute__((packed)) Value {
+    uint32_t state, generation;
+  } v{};
+  if (a[4]) return Sys::fail(d::EPERM_);
+  if (!calls::latest(&v.state, &v.generation)) return Sys::fail(d::ENOENT_);
+  if (!a[3]) return a[2] ? Sys::fail(d::EFAULT_) : Sys::ok();
+  if (!a[2]) {
+    uint64_t sz = sizeof v;
+    return copy_out(a[3], &sz, sizeof sz) ? Sys::ok() : Sys::fail(d::EFAULT_);
+  }
+  uint64_t cap = 0;
+  if (!copy_in(&cap, a[3], sizeof cap)) return Sys::fail(d::EFAULT_);
+  if (cap < sizeof v) {
+    uint64_t sz = sizeof v;
+    if (!copy_out(a[3], &sz, sizeof sz)) return Sys::fail(d::EFAULT_);
+    return Sys::fail(d::ENOMEM_);
+  }
+  if (!copy_out(a[2], &v, sizeof v)) return Sys::fail(d::EFAULT_);
+  uint64_t sz = sizeof v;
+  return copy_out(a[3], &sz, sizeof sz) ? Sys::ok() : Sys::fail(d::EFAULT_);
+}
+
 Dyn g_dyn[64];
 int g_ndyn;
 
@@ -552,6 +582,10 @@ Sys sysctl(Ctx&, const uint64_t* a) {
       int oid = kLocationOid;
       return reply_oid(&oid, sizeof oid);
     }
+    if (nl == sizeof(kCallName) - 1 && !memcmp(nm, kCallName, nl)) {
+      int oid = kCallOid;
+      return reply_oid(&oid, sizeof oid);
+    }
     const Entry* e = by_name(nm, nl);
     ILOG(kTrap, "  name2oid %.*s", static_cast<int>(nl), nm);
     if (!e && nl < sizeof g_dyn[0].name) {
@@ -583,6 +617,7 @@ Sys sysctl(Ctx&, const uint64_t* a) {
     return read_proc_cputype(n == 2 ? name[1] : proc::self_pid(), a[2], a[3], a[4]);
   if (n == 1 && name[0] == kMotionOid) return motion_value(a);
   if (n == 1 && name[0] == kLocationOid) return location_value(a);
+  if (n == 1 && name[0] == kCallOid) return call_value(a);
   if (n == 1 && name[0] >= kDynBase && name[0] < kDynBase + g_ndyn) {
     Dyn& dv = g_dyn[name[0] - kDynBase];
     if (a[4]) {
@@ -625,6 +660,7 @@ Sys sysctlbyname(Ctx&, const uint64_t* a) {
     return read_proc_cputype(proc::self_pid(), a[2], a[3], a[4]);
   if (a[1] == sizeof(kMotionName) - 1 && !memcmp(nm, kMotionName, a[1])) return motion_value(a);
   if (a[1] == sizeof(kLocationName) - 1 && !memcmp(nm, kLocationName, a[1])) return location_value(a);
+  if (a[1] == sizeof(kCallName) - 1 && !memcmp(nm, kCallName, a[1])) return call_value(a);
   const Entry* e = by_name(nm, a[1]);
   if (!e) {
     Dyn* dv = dyn_find(nm, a[1]);
