@@ -42,10 +42,19 @@ int main() {
   const char* path = "/tmp/idroid-dylibtest.bin";
 
   // MH_MAGIC_64, then cputype, cpusubtype, filetype at offset 12.
+  const uint32_t arm64 = 0x0100000C, x86_64 = 0x01000007;
+
   memcpy(header, &magic64, 4);
+  memcpy(header + 4, &arm64, 4);
   memcpy(header + 12, &dylib, 4);
   write_file(path, header, sizeof header);
   check(is_dylib(path), "an arm64 library is a library");
+
+  memcpy(header + 4, &x86_64, 4);
+  write_file(path, header, sizeof header);
+  check(!is_dylib(path), "another architecture's library is not");
+
+  memcpy(header + 4, &arm64, 4);
 
   memcpy(header + 12, &exec_type, 4);
   write_file(path, header, sizeof header);

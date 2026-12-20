@@ -13,7 +13,7 @@
 #import <Foundation/Foundation.h>
 #include <sys/sysctl.h>
 
-static const int kIdle = 0, kRinging = 1, kOffHook = 2;
+#include "CallPolicy.h"
 
 @interface IdroidCallBanner : NSObject
 @end
@@ -21,7 +21,9 @@ static const int kIdle = 0, kRinging = 1, kOffHook = 2;
 @implementation IdroidCallBanner {
   UIWindow* _window;
   UILabel* _title;
-  int _state;  // -1: nothing reported yet
+  int _reported;  // -1: nothing reported yet
+  int _shown;     // what the window holds, kIdroidShowNothing when it is hidden
+  int _tries;     // window attempts for this state, so a scene that never comes costs nothing
   dispatch_source_t _timer;
 }
 
@@ -30,7 +32,8 @@ static const int kIdle = 0, kRinging = 1, kOffHook = 2;
   static dispatch_once_t once;
   dispatch_once(&once, ^{
     one = [IdroidCallBanner new];
-    one->_state = -1;
+    one->_reported = -1;
+    one->_shown = kIdroidShowNothing;
   });
   return one;
 }
@@ -43,7 +46,9 @@ static const int kIdle = 0, kRinging = 1, kOffHook = 2;
   if (sysctlbyname("net.idroid.call", value, &size, NULL, 0) != 0) return -1;
   if (size < sizeof(uint32_t)) return -1;
   const int state = (int)value[0];
-  return (state == kIdle || state == kRinging || state == kOffHook) ? state : -1;
+  return (state == kIdroidCallIdle || state == kIdroidCallRinging || state == kIdroidCallOffHook)
+             ? state
+             : -1;
 }
 
 - (UIWindowScene*)scene {
@@ -54,10 +59,15 @@ static const int kIdle = 0, kRinging = 1, kOffHook = 2;
   return nil;
 }
 
-- (void)makeWindowIfNeeded {
-  if (_window != nil) return;
+- (BOOL)makeWindowIfNeeded {
   UIWindowScene* scene = [self scene];
-  if (scene == nil) return;
+  if (scene == nil) return NO;
+  if (_window != nil) {
+    // One window, ever: a scene that went away (SpringBoard rebuilt its scenes) is put back on
+    // the window that exists instead of a second one being made.
+    if (_window.windowScene == nil) _window.windowScene = scene;
+    return YES;
+  }
   _window = [[UIWindow alloc] initWithWindowScene:scene];
   _window.windowLevel = UIWindowLevelAlert + 1;
   _window.backgroundColor = UIColor.clearColor;
@@ -96,21 +106,28 @@ static const int kIdle = 0, kRinging = 1, kOffHook = 2;
     [_title.centerYAnchor constraintEqualToAnchor:card.centerYAnchor],
   ]];
   _window.hidden = YES;
+  return YES;
 }
 
-- (void)showState:(int)state {
-  [self makeWindowIfNeeded];
-  if (_window == nil) return;  // no foreground scene: the next tick tries again
-  _title.text = state == kRinging ? @"Incoming Call" : @"Call in Progress";
-  if (!_window.hidden) return;
+// The state, in the window that exists. Called again on every tick while a call is up, so a
+// window that could not be made when the call arrived is made when the scene arrives, and a
+// ringing call that becomes off hook changes its title.
+- (BOOL)applyShown:(int)shown {
+  if (![self makeWindowIfNeeded]) return NO;
+  _shown = shown;
+  _title.text = shown == kIdroidShowRinging ? @"Incoming Call" : @"Call in Progress";
+  if (!_window.hidden) return YES;
   _window.hidden = NO;
   _window.alpha = 0;
   [UIView animateWithDuration:0.25 animations:^{
     self->_window.alpha = 1;
   }];
+  return YES;
 }
 
 - (void)hide {
+  _shown = kIdroidShowNothing;
+  _tries = 0;
   if (_window == nil || _window.hidden) return;
   [UIView animateWithDuration:0.25
       animations:^{
@@ -118,27 +135,57 @@ static const int kIdle = 0, kRinging = 1, kOffHook = 2;
       }
       completion:^(BOOL done) {
         self->_window.hidden = YES;
+        self->_title.text = nil;  // the call's text does not outlive it
       }];
 }
 
 - (void)poll {
   @try {
     const int state = [self readState];
-    if (state < 0 || state == _state) return;
-    _state = state;
-    NSLog(@"idroid-call: %@", state == kRinging ? @"ringing" : state == kOffHook ? @"off hook" : @"idle");
-    if (state == kIdle) [self hide];
-    else [self showState:state];
+    if (state < 0) return;  // the channel is down: what is shown stays, the next tick asks again
+    if (state != _reported) {
+      _reported = state;
+      _tries = 0;
+      NSLog(@"idroid-call: %@", state == kIdroidCallRinging ? @"ringing"
+                                  : state == kIdroidCallOffHook ? @"off hook"
+                                                                : @"idle");
+      [self setCadence];
+    }
+    if (state == kIdroidCallIdle) {
+      [self hide];
+      return;
+    }
+    const int shown = idroid_call_show_for(state);
+    if (shown == _shown && _window != nil && _window.windowScene != nil && !_window.hidden) return;
+    // The state can arrive before SpringBoard has a foreground scene. Each tick asks again until
+    // the window is up, and stops asking after kIdroidCallMaxTries for this state.
+    if (!idroid_call_may_act(_window != nil && _window.windowScene != nil, _tries)) return;
+    if ([self applyShown:shown]) {
+      _tries = 0;
+    } else if (++_tries == kIdroidCallMaxTries) {
+      NSLog(@"idroid-call: no window scene after %d tries; waiting for the next state",
+            kIdroidCallMaxTries);
+    }
   } @catch (NSException* e) {
     NSLog(@"idroid-call: %@", e.reason);
   }
+}
+
+// One timer for the life of the process; only its interval changes: the call's rate while one is
+// up, a slower one while nothing is.
+- (void)setCadence {
+  if (_timer == nil) return;
+  const uint64_t ms = idroid_call_poll_ms(_reported);
+  dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, 0), ms * NSEC_PER_MSEC,
+                            100ull * NSEC_PER_MSEC);
 }
 
 - (void)start {
   if (_timer != nil) return;
   _timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, dispatch_get_main_queue());
   if (_timer == nil) return;
-  dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, 0), 500ull * NSEC_PER_MSEC,
+  const uint64_t ms = idroid_call_poll_ms(_reported);
+  dispatch_source_set_timer(_timer, dispatch_time(DISPATCH_TIME_NOW, 0), ms * NSEC_PER_MSEC,
                             100ull * NSEC_PER_MSEC);
   __weak IdroidCallBanner* weak = self;
   dispatch_source_set_event_handler(_timer, ^{

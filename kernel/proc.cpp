@@ -4,6 +4,7 @@
 
 #include "battery.h"
 #include "bsd_aio.h"
+#include "dylib_env.h"
 #include "fileport.h"
 #include "gpu.h"
 #include "hostlink.h"
@@ -290,17 +291,33 @@ int guest_env(const char* gpath, const char** out) {
   }
   // The call banner in SpringBoard: the state Android reports, drawn where iOS draws it.
   if (identity::phone() && panel::springboard(gpath)) {
-    for (int i = 0; i < n; ++i)
-      if (std::string_view(out[i]).starts_with("DYLD_INSERT_LIBRARIES=")) return n;
     char host[path::kMax];
     if (path::resolve("/usr/libexec/idroid-callui.dylib", true, host) == 0) {
       // Only a library dyld can load: the variable is fatal when it names anything else, and the
       // process it would fault is SpringBoard.
       int fd = open(host, O_RDONLY | O_CLOEXEC);
-      if (fd >= 0) {
-        const bool library = macho::is_dylib(fd);
-        close(fd);
-        if (library) out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-callui.dylib";
+      const bool library = fd >= 0 && macho::is_dylib(fd);
+      if (fd >= 0) close(fd);
+      if (library) {
+        // What is already named there is kept and keeps its order; ours is added to it. A
+        // library of a developer's, or a second one of ours, is not replaced.
+        int named = -1;
+        for (int i = 0; i < n && named < 0; ++i)
+          if (std::string_view(out[i]).starts_with(dylib_env::kVar)) named = i;
+        if (named < 0) {
+          if (n < 17) out[n++] = "DYLD_INSERT_LIBRARIES=/usr/libexec/idroid-callui.dylib";
+        } else {
+          // The strings out[] points to live for the exec; this one is made before it.
+          static thread_local char merged[path::kMax * 2];
+          const std::string value = dylib_env::append(
+              std::string_view(out[named]).substr(dylib_env::kVar.size()),
+              "/usr/libexec/idroid-callui.dylib");
+          const std::string line = std::string(dylib_env::kVar) + value;
+          if (line.size() < sizeof merged) {
+            memcpy(merged, line.c_str(), line.size() + 1);
+            out[named] = merged;
+          }
+        }
       }
     }
   }

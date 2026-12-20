@@ -30,6 +30,8 @@ EXPECTED_HOST_ORDER = [
     "sensorstest",
     "callstest",
     "dylibtest",
+    "dylibenvtest",
+    "callpolicytest",
     "msgtest",
     "memobjtest",
     "iokittest",
