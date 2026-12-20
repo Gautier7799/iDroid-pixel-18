@@ -25,6 +25,7 @@ final class CallLink {
     private static final String ASKED = "calls-asked";    // the "panel" preferences' key
 
     private static Object listener;   // the TelephonyCallback or the PhoneStateListener
+    private static Context where;     // where the battery link is, while listening
     private static TelephonyManager telephony;
     private static boolean callback;  // the listener is a TelephonyCallback (Android 12 and on)
     private static int state = CallStates.IDLE;
@@ -84,6 +85,9 @@ final class CallLink {
             callback = false;
         }
         telephony = tm;
+        where = app;
+        // ikernel knows the state from now, not only from the next change.
+        BatteryLink.post(app, CallStates.record(state));
     }
 
     /** No more call states: what a call does from now on is Android's business alone. */
@@ -94,6 +98,7 @@ final class CallLink {
         telephony = null;
         listener = null;
         callback = false;
+        where = null;
         if (tm == null || l == null) return;
         if (wasCallback) Api31.stop(tm, l);
         else tm.listen((PhoneStateListener) l, PhoneStateListener.LISTEN_NONE);
@@ -103,6 +108,8 @@ final class CallLink {
         if (callState == state) return;
         state = callState;
         Log.i(TAG, "call " + name(callState));
+        Context to = where;
+        if (to != null) BatteryLink.post(to, CallStates.record(callState));  // to the guest's ikernel
     }
 
     /**

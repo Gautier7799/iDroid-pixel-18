@@ -83,6 +83,8 @@
 //   known), f32 horizontal accuracy (m), f32 vertical accuracy, f32 speed (m/s),
 //   f32 course (degrees; each of the last three < 0: not known), i64 when Android made
 //   the fix (ns of CLOCK_BOOTTIME, Location.getElapsedRealtimeNanos).
+// The same link carries the phone's call state when it changes (kernel/calls.h):
+//   u32 'IDCL', u32 state (0 idle, 1 ringing, 2 off hook). The number is never sent.
 // An ikernel that does not know a record's magic ends the connection; the app connects again.
 //
 // The camera LED torch uses a second Unix socket in the Android app's private directory

@@ -19,6 +19,7 @@
 #include "cpu_topo.h"
 #include "darwin.h"
 #include "fileport.h"
+#include "calls.h"
 #include "sensors.h"
 #include "gpu.h"
 #include "hostlink.h"
@@ -305,6 +306,7 @@ int main(int argc, char** argv) {
   iokit::init_panel_power();
   battery::init();  // before the first fork: every guest process reads the same report
   sensors::init();  // the same for location fixes
+  calls::init();    // and for the phone's call state
   wifi::init();
   if (wifi_socket) wifi::enable();
   iokit::init();
