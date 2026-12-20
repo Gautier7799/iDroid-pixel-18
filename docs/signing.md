@@ -51,6 +51,16 @@ keytool -list -v -keystore pixdroid-signing.jks -alias pixdroid | grep SHA256
 
 Losing both copies means no future build installs over the last one; nothing can recover it.
 
+## Checking the key before it becomes the identity
+
+```sh
+PIXDROID_STORE_PASS=... scripts/check-signing-key.sh pixdroid-signing.jks pixdroid "<SHA-256>"
+```
+
+It opens the keystore with the password, prints its SHA-256 and fails when it is not the value
+you declared. Run it where the keystore lives, before adding the secrets: a secret holding the
+wrong file or a mistyped password otherwise fails a release build, not this check.
+
 ## Checking that a build carries it
 
 ```sh

@@ -210,7 +210,14 @@ if [ ! -f "$KS" ]; then
   keytool -genkeypair -keystore "$KS" -storepass "$STORE_PASS" -keypass "$KEY_PASS" -alias "$ALIAS" \
     -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=iDroid debug" >/dev/null 2>&1
 fi
-"$APKSIGNER" sign --ks "$KS" --ks-key-alias "$ALIAS" --ks-pass "pass:$STORE_PASS" \
-  --key-pass "pass:$KEY_PASS" --out "$O/idroid.apk" "$O/aligned.apk"
+# The alias is the one thing a keystore made elsewhere can disagree on. apksigner picks the only
+# key when it is not named, so a missing ANDROID_KEY_ALIAS secret is not a failed build.
+if [ -n "${PIXDROID_KEY_ALIAS:-}" ]; then
+  "$APKSIGNER" sign --ks "$KS" --ks-key-alias "$ALIAS" --ks-pass "pass:$STORE_PASS" \
+    --key-pass "pass:$KEY_PASS" --out "$O/idroid.apk" "$O/aligned.apk"
+else
+  "$APKSIGNER" sign --ks "$KS" --ks-pass "pass:$STORE_PASS" \
+    --key-pass "pass:$KEY_PASS" --out "$O/idroid.apk" "$O/aligned.apk"
+fi
 ls -l "$O/idroid.apk"
 echo "build-apk.sh: version $VERSION_NAME ($VERSION_CODE)"
