@@ -339,19 +339,23 @@ jobs:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
         run: |
           mkdir -p build
-          if [ -n "$KEYSTORE" ]; then
-            echo "$KEYSTORE" | base64 --decode > build/debug.keystore
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "::error::a release needs the project's key (secret ANDROID_KEYSTORE)"; exit 1
-          else
-            echo "::warning::no ANDROID_KEYSTORE secret: signed with a key made for this run"
+          if [ -z "$KEYSTORE" ]; then
+            # A key made here is a new app identity: nothing installs over it, and the next
+            # build would not install over this one. There is no build without the project's key.
+            echo "::error::no ANDROID_KEYSTORE secret: add the project's keystore (base64) and ANDROID_KEYSTORE_PASSWORD"
+            exit 1
           fi
+          echo "$KEYSTORE" | base64 --decode > build/debug.keystore
+          echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: APK
         id: apk
         env:
           VERSION_NAME: ${{ inputs.version || '1.0-pixel8' }}
+          PIXDROID_REQUIRE_KEY: 1
+          PIXDROID_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PIXDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PIXDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           scripts/build-apk.sh | tee build/apk.log
           # Every part is in it: build-apk.sh only warns about a missing one.
@@ -367,6 +371,16 @@ jobs:
           mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"
           (cd out && sha256sum "$NAME.apk" | tee "$NAME.apk.sha256")
           echo "NAME=$NAME" >> "$GITHUB_ENV"
+
+      - name: Signature
+        env:
+          EXPECTED: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::no SIGNING_CERT_SHA256 variable: the certificate this project ships with is not declared"
+            exit 1
+          fi
+          python3 scripts/check-apk-signature.py --apk "out/$NAME.apk" --expect "$EXPECTED"
 
       - name: GPU in the package
         run: python3 scripts/check-apk-gpu.py --apk "out/$NAME.apk" --expect gpu
