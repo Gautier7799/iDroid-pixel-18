@@ -60,3 +60,9 @@ xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=17.0 -Os -fobjc-ar
   -dynamiclib -install_name /usr/libexec/idroid-sensors.dylib -framework Foundation -framework CoreLocation \
   -framework UIKit -framework CoreMotion guest/panel/Motion.m -o "$O/idroid-sensors.dylib"
 codesign -f -s - "$O/idroid-sensors.dylib"
+
+# Call banner for SpringBoard: the phone's call state, which Android owns (guest/panel/Call.m).
+xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=17.0 -Os -fobjc-arc -Wall -Werror \
+  -dynamiclib -install_name /usr/libexec/idroid-callui.dylib -framework Foundation -framework UIKit \
+  -framework QuartzCore guest/panel/Call.m -o "$O/idroid-callui.dylib"
+codesign -f -s - "$O/idroid-callui.dylib"

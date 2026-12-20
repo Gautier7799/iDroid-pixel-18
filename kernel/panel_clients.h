@@ -2,6 +2,9 @@
 #pragma once
 #include <string_view>
 
+#include <cstdint>
+#include <cstring>
+
 #include "trap.h"
 
 namespace idroid::panel {
@@ -16,5 +19,14 @@ inline bool motion_client(const char* path) {
   char identifier[64];
   return trap::entitlement(path, "application-identifier", identifier, sizeof identifier) &&
          std::string_view(identifier) == expected;
+}
+// SpringBoard shows the call banner (guest/panel/Call.m). The firmware's own, not a copy a user
+// installed: the same executable name, its own container, and no business drawing a banner.
+inline bool springboard(const char* path) {
+  const std::string_view exe(path);
+  if (!exe.ends_with("/CoreServices/SpringBoard.app/SpringBoard")) return false;
+  char identifier[64];
+  return trap::entitlement(path, "application-identifier", identifier, sizeof identifier) &&
+         std::string_view(identifier) == "com.apple.springboard";
 }
 }  // namespace idroid::panel

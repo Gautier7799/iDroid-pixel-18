@@ -43,6 +43,10 @@ HOST_TESTS="
   wifitest
   fileporttest
   sensorstest
+  callstest
+  dylibtest
+  dylibenvtest
+  callpolicytest
   msgtest
   memobjtest
   iokittest
@@ -129,9 +133,9 @@ if [ -x "$CXX" ]; then
   # Compile each shared kernel source once in parallel, then build all host tests in parallel.
   # --gc-sections: each test calls into the kernel's own files and drops what it does not use.
   KFLAGS="--target=aarch64-linux-android33 -std=gnu++20 -O2 -fno-exceptions -fno-rtti -ffunction-sections -fdata-sections -pthread"
-  for k in bsd_aio bsd_fd bsd_fs bsd_lock bsd_net commpage counter cred darwin fileport hostlink \
-           iokit iosurface ipc kevent log memobj mig path proc scaler sem sensors shm signals \
-           torch vm wifi; do
+  for k in bsd_aio bsd_fd bsd_fs bsd_lock bsd_net calls commpage counter cred darwin fileport \
+           hostlink iokit iosurface ipc kevent log memobj mig path proc scaler sem sensors shm \
+           signals torch vm wifi; do
     # shellcheck disable=SC2086
     spawn "$CXX" $KFLAGS -c "kernel/$k.cpp" -o "$OBJ/$k.o"
   done
@@ -155,6 +159,10 @@ if [ -x "$CXX" ]; then
   link_test torchtest      -Wl,-z,separate-code tests/host/torchtest.cpp "$OBJ/torch.o" "$OBJ/hostlink.o" "$OBJ/shm.o" "$OBJ/counter.o"
   link_test wifitest       -Wl,-z,separate-code tests/host/wifitest.cpp "$OBJ/wifi.o" "$OBJ/hostlink.o" "$OBJ/shm.o" "$OBJ/counter.o"
   link_test sensorstest    tests/host/sensorstest.cpp "$OBJ/sensors.o" "$OBJ/shm.o" "$OBJ/counter.o"
+  link_test callstest      tests/host/callstest.cpp "$OBJ/calls.o" "$OBJ/shm.o" "$OBJ/counter.o"
+  link_test dylibtest      tests/host/dylibtest.cpp
+  link_test dylibenvtest   tests/host/dylibenvtest.cpp
+  link_test callpolicytest tests/host/callpolicytest.cpp
   link_test machotest      tests/host/machotest.cpp
   link_test msgtest        tests/host/msgtest.cpp "$OBJ/ipc.o" "$OBJ/shm.o" "$OBJ/counter.o"
   link_test memobjtest     tests/host/memobjtest.cpp "$OBJ/memobj.o" "$OBJ/shm.o" "$OBJ/counter.o"
@@ -233,6 +241,22 @@ fi
 if [ "$TARGET" = local ] && [ ! -x build/host/sensorstest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti \
     tests/host/sensorstest.cpp kernel/sensors.cpp kernel/shm.cpp kernel/counter.cpp -o build/host/sensorstest
+fi
+if [ "$TARGET" = local ] && [ ! -x build/host/dylibtest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti \
+    tests/host/dylibtest.cpp -o build/host/dylibtest
+fi
+if [ "$TARGET" = local ] && [ ! -x build/host/dylibenvtest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti \
+    tests/host/dylibenvtest.cpp -o build/host/dylibenvtest
+fi
+if [ "$TARGET" = local ] && [ ! -x build/host/callpolicytest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti \
+    tests/host/callpolicytest.cpp -o build/host/callpolicytest
+fi
+if [ "$TARGET" = local ] && [ ! -x build/host/callstest ]; then
+  "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti \
+    tests/host/callstest.cpp kernel/calls.cpp kernel/shm.cpp kernel/counter.cpp -o build/host/callstest
 fi
 if [ "$TARGET" = local ] && [ ! -x build/host/memobjtest ]; then
   "${CXX_HOST:-c++}" -std=gnu++20 -O2 -fno-exceptions -fno-rtti -pthread \

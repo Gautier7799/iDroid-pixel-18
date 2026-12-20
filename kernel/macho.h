@@ -5,6 +5,8 @@
 // is read past that table or past the file, and a command's cmdsize includes its own
 // header.
 #pragma once
+#include <unistd.h>
+
 #include <cstddef>
 #include <cstdint>
 
@@ -12,6 +14,7 @@ namespace idroid::macho {
 
 inline constexpr uint32_t kMagic64 = 0xFEEDFACF;       // MH_MAGIC_64
 inline constexpr uint32_t kCpuTypeArm64 = 0x0100000C;  // CPU_TYPE_ARM64
+inline constexpr uint32_t kDylibFileType = 6;          // MH_DYLIB
 
 // sizeof(mach_header_64) and sizeof(load_command).
 inline constexpr uint32_t kHeaderSize = 32;
@@ -54,6 +57,18 @@ inline uint32_t command_at(const uint8_t* cmds, uint32_t sizeofcmds, uint32_t of
   if (size < kCommandHeaderSize || size > sizeofcmds - off) return 0;
   *cmd = c;
   return size;
+}
+
+// Whether dyld can load this file as a library on this phone: a 64-bit Mach-O, arm64, of type
+// MH_DYLIB. Injecting anything else faults the process at exec, and the process that gets this
+// library is SpringBoard, which is the home screen. A file shorter than its own header is not
+// one either: the read is of exactly kHeaderSize bytes, and a short read is refused.
+inline bool is_dylib(int fd) {
+  uint8_t b[kHeaderSize];
+  const ssize_t n = pread(fd, b, sizeof b, 0);
+  if (n != static_cast<ssize_t>(sizeof b)) return false;
+  const Header h = parse_header(b);
+  return h.magic == kMagic64 && h.cputype == kCpuTypeArm64 && h.filetype == kDylibFileType;
 }
 
 }  // namespace idroid::macho
