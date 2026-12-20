@@ -21,6 +21,14 @@ public final class UpdateInstallTest {
             if (UpdateInstall.apkUrl(other)) throw new AssertionError("not an APK: " + other);
         }
         if (UpdateInstall.apkUrl(null)) throw new AssertionError("not an APK: null");
+
+        // STATUS_PENDING_USER_ACTION is -1: the user's confirmation comes before the outcome, and
+        // the receiver must still be listening when the installer sends it.
+        if (UpdateInstall.isFinal(-1))
+            throw new AssertionError("the user's confirmation does not end the session");
+        if (!UpdateInstall.isFinal(0)) throw new AssertionError("a successful install ends it");
+        if (!UpdateInstall.isFinal(1)) throw new AssertionError("a failed install ends it");
+        if (!UpdateInstall.isFinal(3)) throw new AssertionError("an aborted install ends it");
         System.out.println("UpdateInstallTest: ok");
     }
 }
