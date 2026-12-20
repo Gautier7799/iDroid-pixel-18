@@ -7,7 +7,6 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Build;
-import android.os.Looper;
 import android.telephony.PhoneStateListener;
 import android.telephony.TelephonyCallback;
 import android.telephony.TelephonyManager;
@@ -72,7 +71,9 @@ final class CallLink {
             listener = cb;
             callback = true;
         } else {
-            PhoneStateListener l = new PhoneStateListener(Looper.getMainLooper()) {
+            // The Looper constructor is gone from recent SDKs; this one listens on the thread
+            // that calls listen(), which is the main thread here.
+            PhoneStateListener l = new PhoneStateListener() {
                 @Override
                 public void onCallStateChanged(int callState, String number) {
                     note(callState);  // the number is never kept, printed or passed on
