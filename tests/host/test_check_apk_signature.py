@@ -71,6 +71,27 @@ class CheckApkSignatureTest(unittest.TestCase):
         build = (ROOT / "scripts/build-apk.sh").read_text(encoding="utf-8")
         self.assertIn("PIXDROID_REQUIRE_KEY", build)
 
+    def test_every_workflow_that_ships_refuses_and_verifies(self):
+        for name in ("apk.yml", "apk-linux.yml"):
+            workflow = (ROOT / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertIn("no ANDROID_KEYSTORE secret", workflow, name)
+            self.assertNotIn("signed with a key made for this run", workflow, name)
+            self.assertIn("check-apk-signature.py", workflow, name)
+            self.assertIn("vars.SIGNING_CERT_SHA256", workflow, name)
+            self.assertIn("PIXDROID_REQUIRE_KEY", workflow, name)
+
+    def test_the_key_can_never_be_committed(self):
+        ignore = (ROOT / ".gitignore").read_text(encoding="utf-8")
+        for pattern in ("*.jks", "*.keystore", "pixdroid-signing.jks"):
+            self.assertIn(pattern, ignore)
+
+    def test_the_key_script_says_where_the_two_passwords_go(self):
+        script = (ROOT / "scripts/make-signing-key.sh").read_text(encoding="utf-8")
+        self.assertIn("ANDROID_KEYSTORE_PASSWORD", script)
+        self.assertIn("ANDROID_KEY_PASSWORD", script)
+        self.assertIn("SIGNING_CERT_SHA256", script)
+        self.assertIn("git check-ignore", script)
+
 
 if __name__ == "__main__":
     unittest.main()
