@@ -157,6 +157,14 @@ final class UpdateInstall {
         return null;
     }
 
+    /**
+     * Whether a session status ends it. The user's confirmation does not: the installer sends the
+     * outcome of the install in a second broadcast, after the system's own dialog.
+     */
+    static boolean isFinal(int state) {
+        return state != PackageInstaller.STATUS_PENDING_USER_ACTION;
+    }
+
     /** A session hands the file to the installer; the system asks before it replaces the app. */
     private static void install(Activity a, File apk, AlertDialog dialog, TextView message, ProgressBar bar)
             throws Exception {
@@ -176,17 +184,22 @@ final class UpdateInstall {
         PendingIntent done = PendingIntent.getBroadcast(a, id,
                 new Intent(ACTION).setPackage(a.getPackageName()),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_MUTABLE);
+        // The system answers after its own dialog, possibly after this activity is gone.
+        Context receiver = a.getApplicationContext();
         BroadcastReceiver status = new BroadcastReceiver() {
             @Override
             public void onReceive(Context c, Intent i) {
                 int state = i.getIntExtra(PackageInstaller.EXTRA_STATUS, PackageInstaller.STATUS_FAILURE);
-                if (state == PackageInstaller.STATUS_PENDING_USER_ACTION) {
-                    a.startActivity(i.getParcelableExtra(Intent.EXTRA_INTENT));
-                    a.runOnUiThread(() -> {
-                        dialog.dismiss();
-                        message.setText(R.string.update_confirm);
-                    });
-                } else if (state == PackageInstaller.STATUS_SUCCESS) {
+                if (!isFinal(state)) {
+                    Intent confirm = i.getParcelableExtra(Intent.EXTRA_INTENT);
+                    if (confirm != null) {
+                        confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+                        a.startActivity(confirm);
+                    }
+                    a.runOnUiThread(() -> message.setText(R.string.update_confirm));
+                    return;
+                }
+                if (state == PackageInstaller.STATUS_SUCCESS) {
                     a.runOnUiThread(dialog::dismiss);
                 } else {
                     String why = i.getStringExtra(PackageInstaller.EXTRA_STATUS_MESSAGE);
@@ -197,14 +210,14 @@ final class UpdateInstall {
                     });
                 }
                 try {
-                    a.unregisterReceiver(this);
+                    receiver.unregisterReceiver(this);
                 } catch (IllegalArgumentException ignored) {
                 }
             }
         };
         IntentFilter filter = new IntentFilter(ACTION);
-        if (Build.VERSION.SDK_INT >= 33) a.registerReceiver(status, filter, Context.RECEIVER_NOT_EXPORTED);
-        else a.registerReceiver(status, filter);
+        if (Build.VERSION.SDK_INT >= 33) receiver.registerReceiver(status, filter, Context.RECEIVER_NOT_EXPORTED);
+        else receiver.registerReceiver(status, filter);
         session.commit(done.getIntentSender());
         session.close();
     }

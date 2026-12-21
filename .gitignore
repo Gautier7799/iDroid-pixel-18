@@ -2,3 +2,8 @@
 /build/
 __pycache__/
 .DS_Store
+
+# The project's signing key: the app's identity. Two copies off the machine, never here.
+*.jks
+*.keystore
+pixdroid-signing.jks
