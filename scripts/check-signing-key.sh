@@ -5,7 +5,7 @@
 # there, and the certificate is the one SIGNING_CERT_SHA256 declares. Run it where the keystore
 # lives; it prints the fingerprint and never the key.
 #
-#   PIXDROID_STORE_PASS=... PIXDROID_KEY_PASS=... \
+#   PIXDROID_STORE_PASS_FILE=~/.pixdroid-key/password \
 #     scripts/check-signing-key.sh pixdroid-signing.jks [pixdroid] [AA:BB:...]
 #
 # Exit: 0 the keystore is the declared identity; 1 it is not; 2 it cannot be read.
@@ -19,13 +19,21 @@ EXPECTED=${3:-}
 
 fingerprint() {
   if [ -n "$ALIAS" ]; then
-    keytool -list -v -keystore "$KS" -alias "$ALIAS" -storepass:env PIXDROID_STORE_PASS
+    keytool -list -v -keystore "$KS" -alias "$ALIAS" $PASS_SOURCE
   else
-    keytool -list -v -keystore "$KS" -storepass:env PIXDROID_STORE_PASS
+    keytool -list -v -keystore "$KS" $PASS_SOURCE
   fi | sed -n 's/.*SHA256: //p' | head -1
 }
 
-if [ -n "${PIXDROID_STORE_PASS:-}" ]; then
+# A password file first: the same one make-signing-key.sh wrote, so the password is never typed
+# and never enters the environment of this shell.
+if [ -n "${PIXDROID_STORE_PASS_FILE:-}" ]; then
+  [ -f "$PIXDROID_STORE_PASS_FILE" ] ||
+    { echo "check-signing-key: no password file at $PIXDROID_STORE_PASS_FILE" >&2; exit 2; }
+  PASS_SOURCE="-storepass:file $PIXDROID_STORE_PASS_FILE"
+  ACTUAL=$(fingerprint) || { echo "check-signing-key: the password does not open $KS" >&2; exit 2; }
+elif [ -n "${PIXDROID_STORE_PASS:-}" ]; then
+  PASS_SOURCE="-storepass:env PIXDROID_STORE_PASS"
   ACTUAL=$(fingerprint) || { echo "check-signing-key: the password does not open $KS" >&2; exit 2; }
 else
   # No password in the environment: keytool asks, so it never reaches the shell history.

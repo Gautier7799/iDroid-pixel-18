@@ -49,6 +49,27 @@ class CheckSigningKeyTest(unittest.TestCase):
         return subprocess.run(["sh", str(SCRIPT), *args], capture_output=True, text=True,
                               env=self.env)
 
+    def test_a_password_file_is_read_instead_of_the_environment(self):
+        password = self.dir / "password"
+        password.write_text("from-the-file\n", encoding="utf-8")
+        env = dict(self.env)
+        env.pop("PIXDROID_STORE_PASS", None)
+        env["PIXDROID_STORE_PASS_FILE"] = str(password)
+        res = subprocess.run(["sh", str(SCRIPT), str(self.keystore), "pixdroid", FINGERPRINT],
+                             capture_output=True, text=True, env=env)
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn(FINGERPRINT, res.stdout)
+        self.assertNotIn("from-the-file", res.stdout + res.stderr)
+
+    def test_a_password_file_that_is_not_there_is_refused(self):
+        env = dict(self.env)
+        env.pop("PIXDROID_STORE_PASS", None)
+        env["PIXDROID_STORE_PASS_FILE"] = str(self.dir / "missing")
+        res = subprocess.run(["sh", str(SCRIPT), str(self.keystore)], capture_output=True,
+                             text=True, env=env)
+        self.assertEqual(res.returncode, 2)
+        self.assertIn("no password file", res.stderr)
+
     def test_a_key_that_matches_the_declaration_passes(self):
         res = self.run_script(str(self.keystore), "pixdroid", FINGERPRINT)
         self.assertEqual(res.returncode, 0, res.stderr)
