@@ -10,12 +10,19 @@ certificates, and none of their private keys was kept.
 
 ## The key
 
-Made once, on a machine that keeps the backup, outside the repository:
+Made once, on a machine that keeps the backup. The script puts it in `~/.pixdroid-key` (mode 700)
+unless `PIXDROID_KEY_DIR` names another directory, and never writes it where git would track it.
 
 ```sh
-mkdir -p ~/pixdroid-key && cd ~/pixdroid-key
-/path/to/iDroid-pixel-18/scripts/make-signing-key.sh
+mkdir -p ~/.pixdroid-key && chmod 700 ~/.pixdroid-key
+openssl rand -base64 32 > ~/.pixdroid-key/password && chmod 600 ~/.pixdroid-key/password
+PIXDROID_STORE_PASS_FILE=~/.pixdroid-key/password \
+  /path/to/iDroid-pixel-18/scripts/make-signing-key.sh
 ```
+
+The password is generated once and never printed: it is read by `keytool` from that file
+(`-storepass:file`), so it never reaches the command line, the shell history, or the output.
+Without `PIXDROID_STORE_PASS_FILE`, keytool asks for it instead.
 
 It writes `pixdroid-signing.jks` and prints the certificate's SHA-256. That file and its password
 are the app's identity: two copies, off the machine, never in the repository.
