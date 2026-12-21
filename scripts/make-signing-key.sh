@@ -21,25 +21,54 @@
 
 set -e
 
-OUT=${1:-pixdroid-signing.jks}
+KEY_DIR=${PIXDROID_KEY_DIR:-$HOME/.pixdroid-key}
+OUT=${1:-$KEY_DIR/pixdroid-signing.jks}
 ALIAS=${ALIAS:-pixdroid}
 REPO=${REPO:-Gautier7799/iDroid-pixel-18}
+PASS_FILE=${PIXDROID_STORE_PASS_FILE:-}
 
 if [ -e "$OUT" ]; then
   echo "$OUT is already here: nothing was made, and nothing was overwritten." >&2
   exit 1
 fi
 
-# PKCS12 has one password for the store and the key; keytool ignores -keypass for it.
-# Written here so the two secrets below can never disagree.
-if git rev-parse --git-dir >/dev/null 2>&1 &&
-   [ -z "$(git check-ignore "$OUT" 2>/dev/null)" ]; then
-  echo "$OUT would be tracked by git in this directory: run this somewhere else." >&2
-  exit 1
+# The identity lives in one place of its own, readable only by its owner.
+case "$OUT" in
+  "$KEY_DIR"/*)
+    mkdir -p "$KEY_DIR"
+    chmod 700 "$KEY_DIR"
+    ;;
+esac
+
+# The identity is never a file a repository could commit. Only a keystore inside this work tree
+# is asked about: one in $HOME is not this repository's business.
+if root=$(git rev-parse --show-toplevel 2>/dev/null); then
+  out_abs="$OUT"
+  case "$OUT" in
+    /*) ;;
+    *) out_abs="$(cd "$(dirname "$OUT")" 2>/dev/null && pwd -P)/$(basename "$OUT")" ;;
+  esac
+  case "$out_abs" in
+    "$root"/*)
+      if [ -z "$(git check-ignore "$out_abs" 2>/dev/null)" ]; then
+        echo "$OUT would be tracked by git in this directory: run this somewhere else." >&2
+        exit 1
+      fi
+      ;;
+  esac
 fi
 
-keytool -genkeypair -keystore "$OUT" -alias "$ALIAS" -keyalg RSA -keysize 4096 \
-  -validity 10000 -storetype PKCS12 -dname "CN=Pixdroid, O=Pixdroid"
+# A password file keeps the password off the command line, out of the shell history and out of
+# this script's output; without one, keytool asks, and it never reaches either.
+if [ -n "$PASS_FILE" ]; then
+  [ -f "$PASS_FILE" ] || { echo "no password file at $PASS_FILE" >&2; exit 1; }
+  keytool -genkeypair -keystore "$OUT" -alias "$ALIAS" -keyalg RSA -keysize 4096 \
+    -validity 10000 -storetype PKCS12 -dname "CN=Pixdroid, O=Pixdroid" \
+    -storepass:file "$PASS_FILE" -keypass:file "$PASS_FILE"
+else
+  keytool -genkeypair -keystore "$OUT" -alias "$ALIAS" -keyalg RSA -keysize 4096 \
+    -validity 10000 -storetype PKCS12 -dname "CN=Pixdroid, O=Pixdroid"
+fi
 chmod 600 "$OUT"
 
 echo
@@ -50,7 +79,7 @@ echo
 echo "Back up $OUT and its password, in two places, off this machine."
 echo "Then, once:"
 echo "  base64 < $OUT | tr -d '\\n' | gh secret set ANDROID_KEYSTORE --repo $REPO"
-echo "  gh secret set ANDROID_KEYSTORE_PASSWORD --repo $REPO"
+echo "  gh secret set ANDROID_KEYSTORE_PASSWORD --repo $REPO   # from $PASS_FILE, if you used one"
 echo "  gh secret set ANDROID_KEY_PASSWORD --repo $REPO      # the same password"
 echo "  gh secret set ANDROID_KEY_ALIAS --repo $REPO --body $ALIAS"
 echo "  gh variable set SIGNING_CERT_SHA256 --repo $REPO --body '<the SHA256 above>'"
