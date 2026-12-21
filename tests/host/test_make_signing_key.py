@@ -22,6 +22,7 @@ FINGERPRINT = ("61:5F:9A:5A:FC:B0:98:7B:94:BF:3C:8C:65:A4:76:BF:"
 
 KEYTOOL = """#!/bin/sh
 printf '%s\\n' "$@" >> "$STUB_LOG"
+printf '%s\\n' "$*" >> "$STUB_LOG_LINES"
 # A real keytool writes the keystore it is asked for; this one does the same, empty.
 prev=
 for a in "$@"; do
@@ -43,10 +44,12 @@ class MakeSigningKeyTest(unittest.TestCase):
         bin_dir = self.home / "bin"
         bin_dir.mkdir()
         self.log = self.home / "keytool.log"
+        self.lines = self.home / "keytool.lines"
         keytool = bin_dir / "keytool"
         keytool.write_text(KEYTOOL, encoding="utf-8")
         keytool.chmod(keytool.stat().st_mode | stat.S_IXUSR)
         self.env = dict(os.environ, HOME=str(self.home), STUB_LOG=str(self.log),
+                        STUB_LOG_LINES=str(self.lines),
                         PATH=f"{bin_dir}:{os.environ['PATH']}")
         for name in ("PIXDROID_KEY_DIR", "PIXDROID_STORE_PASS_FILE", "ALIAS"):
             self.env.pop(name, None)
@@ -55,6 +58,11 @@ class MakeSigningKeyTest(unittest.TestCase):
     def run_script(self, *args, cwd=None, **env):
         return subprocess.run(["sh", str(SCRIPT), *args], capture_output=True, text=True,
                               env=dict(self.env, **env), cwd=cwd)
+
+    def calls_seen(self):
+        if not self.lines.exists():
+            return []
+        return self.lines.read_text(encoding="utf-8").splitlines()
 
     def args_seen(self):
         return self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
@@ -77,6 +85,15 @@ class MakeSigningKeyTest(unittest.TestCase):
         self.assertIn("-keypass:file", seen)
         self.assertNotIn("a-strong-password", " ".join(seen))
         self.assertNotIn("a-strong-password", res.stdout + res.stderr)
+
+    def test_the_certificate_is_read_with_the_same_password_file(self):
+        password = self.home / "password"
+        password.write_text("a-strong-password\n", encoding="utf-8")
+        res = self.run_script(PIXDROID_STORE_PASS_FILE=str(password))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        reads = [c for c in self.calls_seen() if "-list" in c]
+        self.assertEqual(len(reads), 1, reads)
+        self.assertIn("-storepass:file", reads[0])
 
     def test_the_alias_is_pixdroid_unless_one_is_named(self):
         self.run_script()

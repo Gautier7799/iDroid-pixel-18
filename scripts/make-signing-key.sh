@@ -70,7 +70,13 @@ chmod 600 "$OUT"
 
 echo
 echo "The certificate this project now ships with:"
-keytool -list -v -keystore "$OUT" -alias "$ALIAS" | sed -n 's/.*SHA256: //p'
+# The same password source as the key itself: reading the certificate asks for it too.
+if [ -n "$PASS_FILE" ]; then
+  keytool -list -v -keystore "$OUT" -alias "$ALIAS" -storepass:file "$PASS_FILE" \
+    | sed -n 's/.*SHA256: //p'
+else
+  keytool -list -v -keystore "$OUT" -alias "$ALIAS" | sed -n 's/.*SHA256: //p'
+fi
 
 echo
 echo "Back up $OUT and its password, in two places, off this machine."
