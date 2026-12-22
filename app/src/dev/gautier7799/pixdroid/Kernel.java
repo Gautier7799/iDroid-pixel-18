@@ -22,6 +22,13 @@ import java.nio.file.Path;
  * the GPU's host (Gpu), started before them where the device has a GPU for it.
  */
 final class Kernel {
+    /** Where the boot's trace goes: the app's files, which no cleaner and no update clears. */
+    static File diagnostics(Context c) {
+        File dir = new File(c.getFilesDir(), "diagnostics");
+        dir.mkdirs();
+        return dir;
+    }
+
     private static final String TAG = "Pixdroid";
     private static final long PANEL_GONE_MS = 5000;  // for a killed system's panel link to close
     private static final long PHANTOM_SETTLE_MS = 300;  // wait for PhantomProcessList trimming to finish
