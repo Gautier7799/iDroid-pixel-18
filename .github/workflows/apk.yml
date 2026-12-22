@@ -73,9 +73,12 @@ jobs:
   ios-kept:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
     outputs:
       key: ${{ steps.key.outputs.key }}
-      hit: ${{ steps.kept.outputs.cache-hit }}
+      hit: ${{ steps.kept.outputs.cache-hit || steps.parts.outputs.hit }}
     steps:
       - uses: actions/checkout@v7
       # git's own list of those files (path, mode, content), so that a renamed source is another
@@ -94,6 +97,24 @@ jobs:
           path: build/ios
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
+      # A tag's caches are its own scope, so a release tagged off a branch sees none of the
+      # branch's, and the macOS runners are often busy. The parts a green run of this same
+      # commit uploaded are the same parts: the key is the same, only the scope differs.
+      - name: Parts of this commit, from a run that made them
+        if: steps.kept.outputs.cache-hit != 'true'
+        id: parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for RUN in $(gh run list --workflow apk.yml --commit "$GITHUB_SHA" --status success \
+                       --limit 5 --json databaseId -q '.[].databaseId'); do
+            if gh run download "$RUN" -n ios -D build/ios 2>/dev/null; then
+              echo "hit=true" >> "$GITHUB_OUTPUT"
+              echo "the parts of $GITHUB_SHA are those of run $RUN"
+              exit 0
+            fi
+          done
+          echo "hit=false" >> "$GITHUB_OUTPUT"
 
   ios:
     needs: ios-kept
