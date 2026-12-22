@@ -37,6 +37,7 @@ namespace idroid { extern char g_exe_path[1024]; }
 namespace idroid::trap {
 Sys resolve4(const uint64_t* a);
 Sys dns4(const uint64_t* a);
+Sys telephony(const uint64_t* a);
 Sys net_mib(const int* name, unsigned n, uint64_t oldp, uint64_t oldlenp);
 namespace {
 
@@ -364,6 +365,8 @@ Sys read_proc_cputype(int32_t target, uint64_t oldp, uint64_t oldlenp, uint64_t 
 
 constexpr int kDns4Oid = 0x1ffa;  // net.idroid.dns4 (bypassing g_dyn)
 constexpr char kDns4Name[] = "net.idroid.dns4";
+constexpr char kTelephonyName[] = "net.idroid.telephony";
+constexpr int kTelephonyOid = 0x1ffc;
 constexpr char kMotionName[] = "net.idroid.motion";
 constexpr int kMotionOid = 0x1ffb;
 
@@ -732,6 +735,10 @@ Sys sysctl(Ctx& c, const uint64_t* a) {
       int oid = kDns4Oid;
       return reply_oid(&oid, sizeof oid);
     }
+    if (nl == sizeof(kTelephonyName) - 1 && !memcmp(nm, kTelephonyName, nl)) {
+      int oid = kTelephonyOid;
+      return reply_oid(&oid, sizeof oid);
+    }
     if (nl == sizeof(kMotionName) - 1 && !memcmp(nm, kMotionName, nl))
       return reply_oid(&kMotionOid, sizeof kMotionOid);
     if (nl == sizeof(kLocationName) - 1 && !memcmp(nm, kLocationName, nl)) {
@@ -774,6 +781,7 @@ Sys sysctl(Ctx& c, const uint64_t* a) {
   if (n == 1 && name[0] == kDns4Oid) return dns4(a);
   if ((n == 1 || n == 2) && name[0] == kProcCpuType)
     return read_proc_cputype(n == 2 ? name[1] : proc::self_pid(), a[2], a[3], a[4]);
+  if (n == 1 && name[0] == kTelephonyOid) return telephony(a);
   if (n == 1 && name[0] == kMotionOid) return motion_value(a);
   if (n == 1 && name[0] == kLocationOid) return location_value(a, false, c.th);
   if (n == 1 && name[0] == kLocationWaitOid) return location_value(a, true, c.th);
@@ -820,6 +828,7 @@ Sys sysctlbyname(Ctx& c, const uint64_t* a) {
   if (a[1] == sizeof(kDns4Name) - 1 && !memcmp(nm, kDns4Name, a[1])) return dns4(a);
   if (a[1] == sizeof(kProcCpuTypeName) - 1 && !memcmp(nm, kProcCpuTypeName, a[1]))
     return read_proc_cputype(proc::self_pid(), a[2], a[3], a[4]);
+  if (a[1] == sizeof(kTelephonyName) - 1 && !memcmp(nm, kTelephonyName, a[1])) return telephony(a);
   if (a[1] == sizeof(kMotionName) - 1 && !memcmp(nm, kMotionName, a[1])) return motion_value(a);
   if (a[1] == sizeof(kLocationName) - 1 && !memcmp(nm, kLocationName, a[1]))
     return location_value(a, false, c.th);

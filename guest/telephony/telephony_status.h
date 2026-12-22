@@ -8,6 +8,9 @@
 
 #include <stddef.h>
 #include <string.h>
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 
 #include "../bridge/idld_text.h"
 
@@ -39,6 +42,18 @@ static void idld_telephony_defaults(idld_telephony_status *status) {
     status->bars = -1;
     status->dbm = -1;
 }
+
+// What the app published, through the kernel's net.idroid.telephony: the file's bytes, without
+// the guest needing a path to the host. 0 with *len filled when there is something to read, -1
+// when the kernel or this system has nothing published.
+#if defined(__APPLE__)
+static int idld_telephony_read(char *out, size_t cap, size_t *len) {
+    size_t size = cap;
+    if (sysctlbyname("net.idroid.telephony", out, &size, NULL, 0) != 0) return -1;
+    *len = size;
+    return 0;
+}
+#endif
 
 // 1 when the text carried the v1 line, 0 otherwise; the fields are filled either way.
 static int idld_telephony_parse(const char *text, size_t len, idld_telephony_status *out) {

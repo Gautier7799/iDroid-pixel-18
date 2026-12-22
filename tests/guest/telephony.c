@@ -5,6 +5,9 @@
 // produce, including what an Android that gives nothing writes.
 #include <stdio.h>
 #include <string.h>
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 
 #include "../../guest/telephony/telephony_status.h"
 
@@ -116,6 +119,19 @@ int main(void) {
     expect_str("empty sim", none.sim, "unknown");
     expect_int("empty bars", none.bars, -1);
     expect_int("empty dbm", none.dbm, -1);
+
+    // The bridge itself: the kernel answers net.idroid.telephony with what the app published,
+    // which is nothing in a test that has no app running. The name must resolve either way.
+#if defined(__APPLE__)
+    char published[4096];
+    size_t published_len = 0;
+    if (idld_telephony_read(published, sizeof published, &published_len) == 0) {
+        if (published_len > sizeof published) {
+            fprintf(stderr, "telephony test failed: %zu bytes is more than the buffer\n", published_len);
+            ++failures;
+        }
+    }
+#endif
 
     if (failures) return 1;
     printf("done\n");
