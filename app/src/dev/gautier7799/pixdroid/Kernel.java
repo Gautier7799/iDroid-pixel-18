@@ -124,6 +124,8 @@ final class Kernel {
         if (!hasFirmware(c)) return State.NO_FIRMWARE;
         if (process != null && process.isAlive()) {
             if (Device.current(c).wifiBridge()) WifiLink.start(c);
+            if (Device.current(c) == Device.PHONE) TelephonyLink.start(c);
+            else TelephonyLink.stop();
             return State.RUNNING;
         }
         gpuRequired = false;
@@ -137,17 +139,22 @@ final class Kernel {
             if (current == Device.MAC) activeMacPanelSpec = savedMacPanelSpec(c);
             if ((current == Device.PHONE || current == Device.MAC) && video == null)
                 video = VideoDecoderLink.reattach(home(c), current == Device.MAC);
-            if (current.wifiBridge()) {
+            if (current.wifiBridge() || current == Device.PHONE) {
                 final int reattachBoot;
                 synchronized (bootLock) {
                     reattachBoot = ++generation;
                 }
-                WifiLink.start(c);
+                if (current.wifiBridge()) WifiLink.start(c);
+                if (current == Device.PHONE) TelephonyLink.start(c);
+                else TelephonyLink.stop();
                 watchReattached(c.getApplicationContext(), new File(home(c), "ikernel.reboot"), reattachBoot);
+            } else {
+                TelephonyLink.stop();
             }
             return State.RUNNING;
         }
         WifiLink.stop();
+        TelephonyLink.stop();
         synchronized (bootLock) {
             killAll();  // what is left of a boot that no longer serves the panel
             ++generation;  // a watcher of the last boot's end belongs to that one, not this
@@ -383,6 +390,7 @@ final class Kernel {
                 WifiLink.start(c);
                 WifiLink.poke();
             }
+            if (device == Device.PHONE) TelephonyLink.start(c);
             watchEnd(c.getApplicationContext(), process, ended, thisBoot);
             return State.RUNNING;
         } catch (IOException e) {
@@ -529,6 +537,7 @@ final class Kernel {
         synchronized (bootLock) { ++generation; }  // retire even a watcher without a Process
         BackgroundService.stop();
         WifiLink.stop();
+        TelephonyLink.stop();
         ExitReport.finish();
         killAll();
         stats = null;
@@ -582,6 +591,7 @@ final class Kernel {
         AndroidFolder.stop(d);
         if (d == Device.current(c)) {
             WifiLink.stop();
+            TelephonyLink.stop();
             switchTo(c, d);
         }
         File home = d.home(c), trash = trash(c);
@@ -854,6 +864,7 @@ final class Kernel {
         if (end == End.UNKNOWN) {
             if (child != null) closeVideo();  // leave unexpected exits to the boot watcher
             WifiLink.stop();
+            TelephonyLink.stop();
             return child != null ? status : -1;
         }
         boolean restart = end == End.RESTART;
@@ -935,6 +946,7 @@ final class Kernel {
     static synchronized void shutdown() {
         BackgroundService.stop();
         WifiLink.stop();
+        TelephonyLink.stop();
         ExitReport.finish();
         TorchLink.turnOff();
         killAll();

@@ -245,6 +245,7 @@ jobs:
             app/src/dev/gautier7799/pixdroid/BootStats.java tests/android/BootStatsTest.java \
             app/src/dev/gautier7799/pixdroid/CameraSelection.java tests/android/CameraSelectionTest.java \
             app/src/dev/gautier7799/pixdroid/CameraYuv.java tests/android/CameraYuvTest.java \
+            app/src/dev/gautier7799/pixdroid/CellStatusState.java tests/android/CellStatusStateTest.java \
             app/src/dev/gautier7799/pixdroid/ExitSummary.java tests/android/ExitSummaryTest.java \
             app/src/dev/gautier7799/pixdroid/HapticDetector.java tests/android/HapticDetectorTest.java \
             app/src/dev/gautier7799/pixdroid/NetworkReport.java tests/android/NetworkReportTest.java \
@@ -263,7 +264,7 @@ jobs:
                      VolumeKeysTest OrientationLockSyncTest IosFileTreeTest SendToAndroidStateTest FirmwareStagingTest \
                      AppCrashesTest \
                      CameraSelectionTest \
-                     BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest ExitSummaryTest HapticDetectorTest NetworkReportTest \
+                     BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest CellStatusStateTest ExitSummaryTest HapticDetectorTest NetworkReportTest \
                      UpdateSiteTest UpdateFeedTest NetworkSummaryTest ThermalSnapshotTest MacKeyMapCharTest PhantomGuideTest \
                      TelephonyStatusTest SmsRecordTest; do
             java -cp build/host/java-classes "dev.gautier7799.pixdroid.$cls"
