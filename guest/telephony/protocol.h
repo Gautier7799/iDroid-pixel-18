@@ -42,7 +42,8 @@ enum idtl_msg_type {
 
   // 0x01xx: Cellular status (Host -> Guest; never carries real subscriber phone numbers or ICCIDs)
   // SIM_STATE: {"present":bool,"ready":bool,"slot":1,"dataReady":bool,
-  //   "carrierName":"...","operatorName":"...","mcc":"...","mnc":"...","isoCountry":"..."}
+  //   "carrierName":"...","operatorName":"...","mcc":"...","mnc":"...",
+  //   "servingMcc":"...","servingMnc":"...","isoCountry":"..."}
   IDTL_MSG_SIM_STATE = 0x0101,
   // SIGNAL_STATE: {"bars":-1..4,"maxBars":4,"dbm":-95,"inService":bool,"emergencyOnly":bool,
   //   "roaming":bool,"airplaneMode":bool}  (bars = -1 when unknown, 0..4 when measured)
@@ -67,6 +68,8 @@ struct idtl_sim_state {
   char operator_name[128];
   char mcc[16];
   char mnc[16];
+  char serving_mcc[16];
+  char serving_mnc[16];
   char iso_country[16];
 };
 
