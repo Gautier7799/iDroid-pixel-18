@@ -248,6 +248,7 @@ jobs:
             app/src/dev/gautier7799/pixdroid/UpdateSite.java app/src/dev/gautier7799/pixdroid/UpdateFeed.java \
             tests/android/UpdateSiteTest.java tests/android/UpdateFeedTest.java \
             app/src/dev/gautier7799/pixdroid/ThermalSnapshot.java tests/android/ThermalSnapshotTest.java \
+            app/src/dev/gautier7799/pixdroid/TelephonyStatus.java tests/android/TelephonyStatusTest.java \
             app/src/dev/gautier7799/pixdroid/NetworkSummary.java tests/host/NetworkSummaryTest.java \
             app/src/dev/gautier7799/pixdroid/PhantomGuide.java tests/android/PhantomGuideTest.java
           for cls in SileoBootstrapTest PhoneDisplayTest PosterCacheTest IconCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
@@ -259,7 +260,8 @@ jobs:
                      AppCrashesTest \
                      CameraSelectionTest \
                      BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest ExitSummaryTest HapticDetectorTest NetworkReportTest \
-                     UpdateSiteTest UpdateFeedTest NetworkSummaryTest ThermalSnapshotTest MacKeyMapCharTest PhantomGuideTest; do
+                     UpdateSiteTest UpdateFeedTest NetworkSummaryTest ThermalSnapshotTest MacKeyMapCharTest PhantomGuideTest \
+                     TelephonyStatusTest; do
             java -cp build/host/java-classes "dev.gautier7799.pixdroid.$cls"
           done
           ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
