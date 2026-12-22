@@ -128,6 +128,8 @@ jobs:
                 android=true ;;
               tests/host/test_*.py)
                 host_py=true ;;
+              app/jni/*)
+                android=true; host_py=true ;;
               tests/host/*|scripts/test-host.sh|scripts/triage-log.sh|gpu/host/*)
                 host=true ;;
               app/*|tests/android/*|scripts/*.py|tests/host/test_*.py)

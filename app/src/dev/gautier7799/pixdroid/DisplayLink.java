@@ -100,9 +100,18 @@ final class DisplayLink {
         return LOADED && view == owner && onScreenNative();
     }
 
+    // A library can load and still lack a method its build predates; asking once is enough.
+    private static volatile boolean rateUnavailable;
+
     /** The physical display's live presented refresh rate (bounded by its active mode), for ADPF targets. */
     static void displayRefreshRate(int displayId, float modeHz, float liveHz, boolean capped) {
-        if (LOADED && (modeHz > 0f || liveHz > 0f)) setDisplayRefreshRate(displayId, modeHz, liveHz, capped);
+        if (!LOADED || rateUnavailable || (modeHz <= 0f && liveHz <= 0f)) return;
+        try {
+            setDisplayRefreshRate(displayId, modeHz, liveHz, capped);
+        } catch (UnsatisfiedLinkError e) {
+            // The panel keeps the rate the system gave it, and the app still starts.
+            rateUnavailable = true;
+        }
     }
 
     /**
