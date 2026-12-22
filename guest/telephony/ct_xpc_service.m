@@ -1147,7 +1147,7 @@ static id default_carrier_bundle_value(NSString *key) {
     }
     NSDictionary *info = @{
       kStatus: @(enabled),
-      kCanSet: @YES,
+      kCanSet: @NO,
     };
     if (completion) completion(enabled, info, nil);
   });
@@ -1163,7 +1163,8 @@ static id default_carrier_bundle_value(NSString *key) {
 - (void)copyMobileCountryCode:(id)context completion:(void (^)(NSString *, NSError *))completion {
   (void)context;
   dispatch_async(gStateQueue, ^{
-    if (completion) completion(cstr_to_ns(gState.sim.mcc, @"310"), nil);
+    const char *mcc = gState.sim.serving_mcc[0] ? gState.sim.serving_mcc : gState.sim.mcc;
+    if (completion) completion(cstr_to_ns(mcc, @"310"), nil);
   });
 }
 
@@ -1174,16 +1175,23 @@ static id default_carrier_bundle_value(NSString *key) {
 - (void)copyMobileNetworkCode:(id)context completion:(void (^)(NSString *, NSError *))completion {
   (void)context;
   dispatch_async(gStateQueue, ^{
-    if (completion) completion(cstr_to_ns(gState.sim.mnc, @"410"), nil);
+    const char *mnc = gState.sim.serving_mnc[0] ? gState.sim.serving_mnc : gState.sim.mnc;
+    if (completion) completion(cstr_to_ns(mnc, @"410"), nil);
   });
 }
 
 - (void)copyMobileSubscriberCountryCode:(id)context completion:(void (^)(NSString *, NSError *))completion {
-  [self copyMobileCountryCode:context completion:completion];
+  (void)context;
+  dispatch_async(gStateQueue, ^{
+    if (completion) completion(cstr_to_ns(gState.sim.mcc, @"310"), nil);
+  });
 }
 
 - (void)copyMobileSubscriberNetworkCode:(id)context completion:(void (^)(NSString *, NSError *))completion {
-  [self copyMobileNetworkCode:context completion:completion];
+  (void)context;
+  dispatch_async(gStateQueue, ^{
+    if (completion) completion(cstr_to_ns(gState.sim.mnc, @"410"), nil);
+  });
 }
 
 - (void)copyMobileSubscriberIsoCountryCode:(NSString *)mcc completion:(void (^)(NSString *, NSError *))completion {
@@ -1516,11 +1524,21 @@ void idroid_ct_xpc_handle_frame(uint16_t type, uint16_t flags, const uint8_t *pa
       copy_json_str(json, @"operatorName", gState.sim.operator_name, sizeof(gState.sim.operator_name));
       copy_json_str(json, @"mcc", gState.sim.mcc, sizeof(gState.sim.mcc));
       copy_json_str(json, @"mnc", gState.sim.mnc, sizeof(gState.sim.mnc));
+      if ([json[@"servingMcc"] isKindOfClass:[NSString class]]) {
+        copy_json_str(json, @"servingMcc", gState.sim.serving_mcc, sizeof(gState.sim.serving_mcc));
+      } else {
+        strlcpy(gState.sim.serving_mcc, gState.sim.mcc, sizeof(gState.sim.serving_mcc));
+      }
+      if ([json[@"servingMnc"] isKindOfClass:[NSString class]]) {
+        copy_json_str(json, @"servingMnc", gState.sim.serving_mnc, sizeof(gState.sim.serving_mnc));
+      } else {
+        strlcpy(gState.sim.serving_mnc, gState.sim.mnc, sizeof(gState.sim.serving_mnc));
+      }
       copy_json_str(json, @"isoCountry", gState.sim.iso_country, sizeof(gState.sim.iso_country));
       simChg = YES;
-      NSLog(@"idroid-telephonyd: SIM present=%d ready=%d carrier='%s' mcc=%s mnc=%s",
+      NSLog(@"idroid-telephonyd: SIM present=%d ready=%d carrier='%s' home=%s/%s serving=%s/%s",
             gState.sim.present, gState.sim.ready, gState.sim.carrier_name,
-            gState.sim.mcc, gState.sim.mnc);
+            gState.sim.mcc, gState.sim.mnc, gState.sim.serving_mcc, gState.sim.serving_mnc);
     } else if (type == IDTL_MSG_SIGNAL_STATE) {
       id barsVal = json[@"bars"];
       gState.bars = [barsVal isKindOfClass:[NSNumber class]] ? [barsVal intValue] : -1;

@@ -139,9 +139,14 @@ final class TelephonyLink {
     }
 
     static void stop() {
+        teardown(0, true);
+    }
+
+    private static void teardown(int expectedGen, boolean force) {
         LocalSocket listener;
         LocalSocket client;
         synchronized (stateLock) {
+            if (!force && sessionGen != expectedGen) return;
             if (!started) return;
             started = false;
             sessionGen++;
@@ -230,14 +235,11 @@ final class TelephonyLink {
         } finally {
             closeQuietly(listener);
             synchronized (stateLock) {
-                if (boundSocket == listener) {
-                    boundSocket = null;
-                    started = false;
-                }
                 if (sessionGen == gen) {
                     path.delete();
                 }
             }
+            teardown(gen, false);
         }
     }
 
@@ -265,7 +267,6 @@ final class TelephonyLink {
         if (previous != null) closeQuietly(previous);
 
         Log.i(TAG, "Guest idroid-telephonyd connected");
-        notifyAllConnected();
 
         byte[] hdr = new byte[HEADER_SIZE];
         try {
@@ -296,7 +297,7 @@ final class TelephonyLink {
     private static void dispatchFrame(int type, int flags, byte[] payload) {
         int domain = type & DOMAIN_MASK;
         if (domain == DOMAIN_SESSION) {
-            if (type == MSG_HELLO || type == MSG_REQUEST_SNAPSHOT) {
+            if (type == MSG_REQUEST_SNAPSHOT) {
                 notifyAllConnected();
             }
             return;

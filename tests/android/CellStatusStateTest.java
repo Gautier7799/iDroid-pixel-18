@@ -296,6 +296,49 @@ public final class CellStatusStateTest {
                 "IWLAN must not advertise LTE badge, got " + snap.networkType);
     }
 
+    private static void testRoamingKeepsHomeAndServingOperatorsSeparate() {
+        CellStatusState st = new CellStatusState();
+        st.setPermissionGranted(true);
+        long gen = st.switchSubscription(1);
+        st.onServiceState(1, gen, CellStatusState.SERVICE_IN_SERVICE, true, "VisitedNet", "Visited Network", "310410");
+        st.onSignalStrength(1, gen, 3, -92);
+
+        CellStatusState.PollReadings poll = readyPoll();
+        poll.simOperator = "20820";
+        poll.simOperatorName = "HomeCarrier";
+        poll.netOperator = "310410";
+        poll.netOperatorName = "VisitedNet";
+        CellStatusState.Snapshot roaming = st.buildSnapshot(poll);
+        check(roaming.roaming, "expected roaming=true");
+        check("208".equals(roaming.mcc) && "20".equals(roaming.mnc),
+                "home SIM MCC/MNC must stay 208/20 while roaming, got " + roaming.mcc + "/" + roaming.mnc);
+        check("310".equals(roaming.servingMcc) && "410".equals(roaming.servingMnc),
+                "serving MCC/MNC must reflect visited network 310/410, got "
+                        + roaming.servingMcc + "/" + roaming.servingMnc);
+        check("VisitedNet".equals(roaming.carrierName), "carrierName should show visited operator");
+
+        // When ServiceState has no numeric override, serving falls back to netOperator, then simOperator.
+        st.onServiceState(1, gen, CellStatusState.SERVICE_IN_SERVICE, true, "VisitedNet", "Visited Network", "");
+        CellStatusState.Snapshot netFallback = st.buildSnapshot(poll);
+        check("310".equals(netFallback.servingMcc) && "410".equals(netFallback.servingMnc),
+                "serving should fall back to poll.netOperator");
+        poll.netOperator = "";
+        CellStatusState.Snapshot simFallback = st.buildSnapshot(poll);
+        check("208".equals(simFallback.servingMcc) && "20".equals(simFallback.servingMnc),
+                "serving should fall back to poll.simOperator when netOperator is empty");
+        check("208".equals(simFallback.mcc) && "20".equals(simFallback.mnc),
+                "home SIM MCC/MNC must remain 208/20");
+
+        // When simOperator is absent, home SIM MCC/MNC stays empty rather than borrowing visited network.
+        poll.simOperator = "";
+        poll.netOperator = "310410";
+        CellStatusState.Snapshot noHome = st.buildSnapshot(poll);
+        check(noHome.mcc.isEmpty() && noHome.mnc.isEmpty(),
+                "home SIM MCC/MNC must stay empty when simOperator is absent");
+        check("310".equals(noHome.servingMcc) && "410".equals(noHome.servingMnc),
+                "serving MCC/MNC should still report visited network");
+    }
+
     public static void main(String[] args) {
         testPermissionGatingAndRevocation();
         testMobileDataToggleIndependentOfRegistration();
@@ -305,6 +348,7 @@ public final class CellStatusStateTest {
         testRatMappingAcrossSdkLevels();
         testApi30DisplayOverrideAndSubIdValidation();
         testIwlanDoesNotAdvertiseLteOrDataAttached();
+        testRoamingKeepsHomeAndServingOperatorsSeparate();
         System.out.println("CellStatusState OK");
     }
 }

@@ -178,7 +178,8 @@ final class CellStatusMonitor implements TelephonyLink.FrameHandler {
         synchronized (lock) {
             if (!started) return;
         }
-        boolean granted = hasPhoneStatePermission();
+        boolean supported = isSupported(app);
+        boolean granted = supported && hasPhoneStatePermission();
         if (!granted) {
             boolean wasGranted;
             synchronized (lock) {
@@ -773,6 +774,8 @@ final class CellStatusMonitor implements TelephonyLink.FrameHandler {
             simJson.put("operatorName", snap.operatorName);
             simJson.put("mcc", snap.mcc);
             simJson.put("mnc", snap.mnc);
+            simJson.put("servingMcc", snap.servingMcc);
+            simJson.put("servingMnc", snap.servingMnc);
             simJson.put("isoCountry", snap.isoCountry);
 
             JSONObject sigJson = new JSONObject();

@@ -18,6 +18,7 @@
 //     probes do not stall callers. Subscriber identifiers (ICCID) are strictly synthetic
 //     and phone numbers are never exposed.
 #import <Foundation/Foundation.h>
+#include <errno.h>
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
@@ -61,8 +62,10 @@ static void handle_registration_get_property(xpc_object_t reply) {
                             sim.operator_name[0] ? sim.operator_name : sim.carrier_name);
   xpc_dictionary_set_string(reply, "kRegistrationProviderName",
                             sim.carrier_name[0] ? sim.carrier_name : sim.operator_name);
-  xpc_dictionary_set_string(reply, "kRegistrationMCC", sim.mcc[0] ? sim.mcc : "310");
-  xpc_dictionary_set_string(reply, "kRegistrationMNC", sim.mnc[0] ? sim.mnc : "410");
+  const char *regMcc = sim.serving_mcc[0] ? sim.serving_mcc : (sim.mcc[0] ? sim.mcc : "310");
+  const char *regMnc = sim.serving_mnc[0] ? sim.serving_mnc : (sim.mnc[0] ? sim.mnc : "410");
+  xpc_dictionary_set_string(reply, "kRegistrationMCC", regMcc);
+  xpc_dictionary_set_string(reply, "kRegistrationMNC", regMnc);
   xpc_dictionary_set_string(reply, "kRegistrationISOForMCC",
                             sim.iso_country[0] ? sim.iso_country : "us");
   xpc_dictionary_set_bool(reply, "kRegistrationEmergencyCallBackMode", false);
@@ -122,7 +125,7 @@ static void handle_commcenter_xpc_message(xpc_connection_t peer, xpc_object_t ms
       xpc_dictionary_set_bool(reply, "kCarrierSettingsUimRequired", false);
       xpc_dictionary_set_int64(reply, "kError", 0);
     } else if (!strcmp(reqName, "kPacketSetPropertyWithReply")) {
-      xpc_dictionary_set_int64(reply, "kError", 0);
+      xpc_dictionary_set_int64(reply, "kError", ENOTSUP);
     } else {
       static NSMutableSet<NSString *> *loggedReqs;
       static dispatch_once_t once;

@@ -80,6 +80,8 @@ final class CellStatusState {
         final String operatorName;
         final String mcc;
         final String mnc;
+        final String servingMcc;
+        final String servingMnc;
         final String isoCountry;
 
         final int bars; // -1 = unknown, 0..4 = measured
@@ -98,7 +100,8 @@ final class CellStatusState {
         final int overrideNetworkType;
 
         Snapshot(boolean present, boolean ready, boolean dataReady,
-                 String carrierName, String operatorName, String mcc, String mnc, String isoCountry,
+                 String carrierName, String operatorName,
+                 String mcc, String mnc, String servingMcc, String servingMnc, String isoCountry,
                  int bars, int maxBars, int dbm, boolean inService, boolean emergencyOnly,
                  boolean roaming, boolean airplaneMode,
                  boolean dataAttached, boolean cellularDataPossible, boolean mobileDataEnabled,
@@ -110,6 +113,8 @@ final class CellStatusState {
             this.operatorName = operatorName;
             this.mcc = mcc;
             this.mnc = mnc;
+            this.servingMcc = servingMcc;
+            this.servingMnc = servingMnc;
             this.isoCountry = isoCountry;
             this.bars = bars;
             this.maxBars = maxBars;
@@ -129,7 +134,7 @@ final class CellStatusState {
         static Snapshot unavailable() {
             return new Snapshot(
                     false, false, false,
-                    "", "", "", "", "us",
+                    "", "", "", "", "", "", "us",
                     UNKNOWN_BARS, 4, DEFAULT_DBM, false, false,
                     false, false,
                     false, false, false,
@@ -290,10 +295,13 @@ final class CellStatusState {
         String netOpName = nonNull(poll.netOperatorName);
         String iso = nonNull(poll.isoCountry).toLowerCase(Locale.US);
 
-        String numeric = !operatorNumeric.isEmpty() ? operatorNumeric
+        String mcc = simOp.length() >= 3 ? simOp.substring(0, 3) : "";
+        String mnc = simOp.length() > 3 ? simOp.substring(3) : "";
+
+        String servingNumeric = !operatorNumeric.isEmpty() ? operatorNumeric
                 : (!netOp.isEmpty() ? netOp : simOp);
-        String mcc = numeric.length() >= 3 ? numeric.substring(0, 3) : "";
-        String mnc = numeric.length() > 3 ? numeric.substring(3) : "";
+        String servingMcc = servingNumeric.length() >= 3 ? servingNumeric.substring(0, 3) : "";
+        String servingMnc = servingNumeric.length() > 3 ? servingNumeric.substring(3) : "";
 
         String carrierName = !operatorAlpha.isEmpty() ? operatorAlpha
                 : (!netOpName.isEmpty() ? netOpName : simOpName);
@@ -342,6 +350,8 @@ final class CellStatusState {
                 carrierName,
                 mcc,
                 mnc,
+                servingMcc,
+                servingMnc,
                 iso.isEmpty() ? "us" : iso,
                 reportedBars,
                 4,
