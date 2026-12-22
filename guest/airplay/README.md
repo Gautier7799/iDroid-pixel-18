@@ -53,7 +53,7 @@ All three were found by trying, with a Mac as the receiver.
 
 ## Testing
 
-With the app in front, `python3 spikes/camera/test-encoder.py --package dev.idroid.panel` runs
+With the app in front, `python3 spikes/camera/test-encoder.py --package dev.gautier7799.pixdroid` runs
 the app's side by itself: key frames, colors and bit rates. `tests/abi/necpclaim.c` and
 `tests/abi/sendcontrol.c` and `tests/abi/sockopt.c` (its low-water marks) hold what the
 stream's socket needs of the kernel.
