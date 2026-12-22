@@ -74,10 +74,9 @@ final class SmsLink {
             readInbox();
             return;
         }
-        File home = Kernel.home(context);
-        new File(home, SmsRecord.INBOX).mkdirs();
-        new File(home, SmsRecord.OUTBOX).mkdirs();
-        new File(home, SmsRecord.SENT).mkdirs();
+        dir(context, SmsRecord.INBOX).mkdirs();
+        dir(context, SmsRecord.OUTBOX).mkdirs();
+        dir(context, SmsRecord.SENT).mkdirs();
         worker = Executors.newSingleThreadScheduledExecutor(runnable -> {
             Thread thread = new Thread(runnable, "sms-link");
             thread.setDaemon(true);
@@ -150,7 +149,7 @@ final class SmsLink {
                 record.body = body == null ? "" : body;
                 record.timestamp = date;
                 record.state = "received";
-                write(new File(Kernel.home(c), SmsRecord.INBOX),
+                write(dir(c, SmsRecord.INBOX),
                         id + "-" + date, record.encode());
             }
         }
@@ -161,7 +160,7 @@ final class SmsLink {
     private static void sendRequests() {
         Context c = context;
         if (c == null) return;
-        File outbox = new File(Kernel.home(c), SmsRecord.OUTBOX);
+        File outbox = dir(c, SmsRecord.OUTBOX);
         File[] requests = outbox.listFiles();
         if (requests == null) return;
         for (File request : requests) {
@@ -179,7 +178,7 @@ final class SmsLink {
             }
             record.direction = "out";
             record.state = send(c, record.address, record.body);
-            write(new File(Kernel.home(c), SmsRecord.SENT), request.getName(), record.encode());
+            write(dir(c, SmsRecord.SENT), request.getName(), record.encode());
             request.delete();
         }
     }
@@ -205,6 +204,11 @@ final class SmsLink {
             Log.w(TAG, "The phone could not send a message", e);
             return "failed: radio";
         }
+    }
+
+    /** The guest reads these, so they live in its own Library, not in the app's storage. */
+    private static File dir(Context c, String name) {
+        return new File(Kernel.home(c), GuestPaths.SMS + "/" + name);
     }
 
     private static void write(File dir, String name, String text) {
@@ -238,7 +242,7 @@ final class SmsLink {
     static List<String> counts(Context c) {
         List<String> lines = new ArrayList<>();
         for (String name : new String[] {SmsRecord.INBOX, SmsRecord.OUTBOX, SmsRecord.SENT}) {
-            File[] files = new File(Kernel.home(c), name).listFiles();
+            File[] files = dir(c, name).listFiles();
             lines.add(name + ": " + (files == null ? 0 : files.length));
         }
         return lines;

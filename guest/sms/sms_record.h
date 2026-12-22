@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 //
-// sms-v1, as the app writes it: one message per file under sms-in/ (the phone received it) or
-// sms-sent/ (the answer to what the guest asked for), and one request per file under sms-out/.
+// sms-v1, as the app writes it: one message per file under
+// /private/var/mobile/Library/iDroidSms/inbox (the phone received it) or .../sent (the answer to
+// what the guest asked for), and one request per file under .../outbox. The directory is the
+// guest's own Library, so a daemon reads it without the app's storage in its view.
 // The writer is app/src/dev/gautier7799/pixdroid/SmsRecord.java; the format's rules are in
 // guest/bridge/idld_text.h.
 #ifndef IDROID_SMS_RECORD_H
