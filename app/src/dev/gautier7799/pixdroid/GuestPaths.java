@@ -20,6 +20,13 @@ final class GuestPaths {
     static final String SHARE = "iDroidShare";
     /** Where an install is handed over to the daemon, one directory per job. */
     static final String TRANSACTIONS = "root/private/var/mobile/Library/iDroidInstallTransactions";
+    /**
+     * Where the phone's messages wait for the guest, one file per message: {@code inbox/} for
+     * what the phone received, {@code outbox/} for what the guest asks to send, {@code sent/} for
+     * the answer. Under Library, as the guest's own stores are, and not in the app's storage,
+     * which the guest cannot see.
+     */
+    static final String SMS = "root/private/var/mobile/Library/iDroidSms";
     /** The audio driver's bundle, as build-audio.sh makes it and coreaudiod loads it. */
     static final String AUDIO_DRIVER = "iDroidAudio.driver";
 
