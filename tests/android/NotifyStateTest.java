@@ -22,7 +22,7 @@ public final class NotifyStateTest {
     }
 
     private static void roundTrip() {
-        NotifyRecord sent = record("com.example.chat|7|tag", "line one\nline two = 2 \\ done", 1766400000000L);
+        NotifyRecord sent = record("com.example.chat|7|tag", "line one\nline two = 2% done\r", 1766400000000L);
         sent.ongoing = true;
         NotifyRecord read = NotifyRecord.decode(sent.encode());
         check(read != null, "a record reads back");
