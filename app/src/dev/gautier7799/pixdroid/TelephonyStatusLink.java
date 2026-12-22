@@ -39,7 +39,7 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * and whether the phone is roaming are what the file carries, and a value Android does not give
  * is written as unknown.
  */
-final class TelephonyLink {
+final class TelephonyStatusLink {
     private static final String TAG = "Pixdroid";
     static final int REQUEST = 43;                          // Activity.requestPermissions' code
     private static final String ASKED = "telephony-asked";  // the "panel" preferences' key
@@ -62,7 +62,7 @@ final class TelephonyLink {
         return thread;
     });
 
-    private TelephonyLink() {}
+    private TelephonyStatusLink() {}
 
     /** Asks for the permission once, at the first start where it is not granted. */
     static void ask(Activity a) {
@@ -369,15 +369,15 @@ final class TelephonyLink {
                            TelephonyCallback.SignalStrengthsListener,
                            TelephonyCallback.DataConnectionStateListener {
             @Override public void onServiceStateChanged(ServiceState state) {
-                TelephonyLink.onServiceState(state);
+                TelephonyStatusLink.onServiceState(state);
             }
 
             @Override public void onSignalStrengthsChanged(SignalStrength strength) {
-                TelephonyLink.onSignalStrength(strength);
+                TelephonyStatusLink.onSignalStrength(strength);
             }
 
             @Override public void onDataConnectionStateChanged(int state, int networkType) {
-                TelephonyLink.onDataConnection();
+                TelephonyStatusLink.onDataConnection();
             }
         }
     }
@@ -389,15 +389,15 @@ final class TelephonyLink {
         static Object listen(TelephonyManager manager) {
             PhoneStateListener listener = new PhoneStateListener() {
                 @Override public void onServiceStateChanged(ServiceState state) {
-                    TelephonyLink.onServiceState(state);
+                    TelephonyStatusLink.onServiceState(state);
                 }
 
                 @Override public void onSignalStrengthsChanged(SignalStrength strength) {
-                    TelephonyLink.onSignalStrength(strength);
+                    TelephonyStatusLink.onSignalStrength(strength);
                 }
 
                 @Override public void onDataConnectionStateChanged(int state, int networkType) {
-                    TelephonyLink.onDataConnection();
+                    TelephonyStatusLink.onDataConnection();
                 }
             };
             manager.listen(listener, PhoneStateListener.LISTEN_SERVICE_STATE

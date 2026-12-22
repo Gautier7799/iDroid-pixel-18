@@ -436,7 +436,7 @@ public final class MainActivity extends Activity {
         panel.setLink(link);
         if (device.ios()) LocationLink.ask(this);  // where it is, for iOS's Location Services (asked once)
         else if (device == Device.MAC) LocationLink.askWifi(this);  // real SSID in macOS Wi-Fi
-        if (device.ios()) TelephonyLink.ask(this);  // the SIM and the network, for the guest (asked once)
+        if (device.ios()) TelephonyStatusLink.ask(this);  // the SIM and the network, for the guest (asked once)
         if (device.ios()) SmsLink.ask(this);  // text messages between the guest and the phone (asked once)
         if (device.ios()) {
             homeReady = new HomeReady(this, panel, new GuestShare(this, device.home(this)), () -> {
@@ -1331,7 +1331,7 @@ public final class MainActivity extends Activity {
         if (external != null) external.start();
         if (Device.current(this) == Device.PHONE) motionLink = MotionLink.start(this);
         if (Device.current(this).ios()) LocationLink.start(this);  // while Pixdroid is in front (where the permission is granted)
-        if (Device.current(this).ios()) TelephonyLink.start(this);  // the phone's SIM and network, while iOS is in front
+        if (Device.current(this).ios()) TelephonyStatusLink.start(this);  // the phone's SIM and network, while iOS is in front
         if (Device.current(this).ios()) SmsLink.start(this);  // the phone's messages, while iOS is in front
         // What iOS puts in On My iPhone > Send to Android, in Download/iOS.
         if (Device.current(this).ios()) SendToAndroid.start(this);
@@ -1466,7 +1466,7 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == CameraLink.REQUEST && camera != null)
             camera.permissionResult(results.length != 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
-        else if (request == TelephonyLink.REQUEST) TelephonyLink.start(this);
+        else if (request == TelephonyStatusLink.REQUEST) TelephonyStatusLink.start(this);
         else if (request == SmsLink.REQUEST) SmsLink.start(this);
         else if (request == LocationLink.REQUEST) {
             if (Device.current(this).ios())
@@ -1581,7 +1581,7 @@ public final class MainActivity extends Activity {
         volumeKeys.cancel();
         if (motionLink != null) { motionLink.release(); motionLink = null; }
         LocationLink.stop(this);
-        TelephonyLink.stop();
+        TelephonyStatusLink.stop();
         SmsLink.stop();
         if (displayManager != null) displayManager.unregisterDisplayListener(displayListener);
         if (Build.VERSION.SDK_INT >= 29) unregisterThermalListener();
