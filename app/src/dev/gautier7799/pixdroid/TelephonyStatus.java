@@ -7,7 +7,7 @@ import java.util.Map;
 
 /**
  * The phone's telephony as the guest reads it: one text file beside the root ({@value #NAME}),
- * written by {@link TelephonyLink} from Android's own {@code TelephonyManager} and read by the
+ * written by {@link TelephonyStatusLink} from Android's own {@code TelephonyManager} and read by the
  * guest's daemons.
  *
  * Nothing here identifies the subscriber: no phone number, no subscriber or device id, no
