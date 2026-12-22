@@ -112,7 +112,7 @@ jobs:
           while IFS= read -r f; do
             case "$f" in
               .github/workflows/test.yml) all "workflow changed" ;;
-              kernel/*|CMakeLists.txt|scripts/build.sh)
+              kernel/*|guest/installer/adhoc_sign.h|CMakeLists.txt|scripts/build.sh)
                 guest=true; bench=true; host=true ;;
               scripts/bench-compare.py)
                 guest=true; bench=true; host_py=true ;;
@@ -143,9 +143,10 @@ jobs:
             esac
             # Host Python fixtures also exercise sources that need another job above.
             case "$f" in
+              app/src/dev/gautier7799/pixdroid/BluetoothInquiry.java|app/src/dev/gautier7799/pixdroid/BluetoothDiscovery.java|\
+              app/src/dev/gautier7799/pixdroid/CarPlay.java|app/src/dev/gautier7799/pixdroid/CarPlayRoute.java|\
               app/src/dev/gautier7799/pixdroid/Gpu.java|app/src/dev/gautier7799/pixdroid/NetworkLink.java|app/src/dev/gautier7799/pixdroid/PanelView.java|\
-              app/src/dev/gautier7799/pixdroid/WifiLink.java|fw/isa_census.py|gpu/host/*|guest/dns/idroid-dns.c|kernel/*|\
-              tests/host/queuewaiterstest.cpp|tests/host/surfacewritestest.cpp)
+              app/src/dev/gautier7799/pixdroid/WifiLink.java|fw/isa_census.py|gpu/host/*|guest/dns/idroid-dns.c|kernel/*|\              tests/host/queuewaiterstest.cpp|tests/host/surfacewritestest.cpp)
                 host_py=true ;;
             esac
             case "$f" in
@@ -217,7 +218,9 @@ jobs:
             app/src/dev/gautier7799/pixdroid/BluetoothDiscovery.java tests/android/BluetoothDiscoveryTest.java \
             app/src/dev/gautier7799/pixdroid/BluetoothAttributes.java tests/android/BluetoothAttributesTest.java \
             app/src/dev/gautier7799/pixdroid/BluetoothSbc.java app/src/dev/gautier7799/pixdroid/BluetoothSink.java \
+            app/src/dev/gautier7799/pixdroid/BluetoothRfcomm.java app/src/dev/gautier7799/pixdroid/BluetoothRfcommClient.java \
             tests/android/BluetoothSinkTest.java \
+            app/src/dev/gautier7799/pixdroid/CarPlayRoute.java app/src/dev/gautier7799/pixdroid/BluetoothHandoff.java tests/android/BluetoothHandoffTest.java \
             app/src/dev/gautier7799/pixdroid/TorchLinkState.java tests/host/TorchLinkTest.java \
             app/src/dev/gautier7799/pixdroid/FirmwareChunkLog.java tests/host/FirmwareChunkLogTest.java \
             app/src/dev/gautier7799/pixdroid/FirmwareConnections.java tests/host/FirmwareConnectionsTest.java \
@@ -254,7 +257,7 @@ jobs:
             app/src/dev/gautier7799/pixdroid/PhantomGuide.java tests/android/PhantomGuideTest.java
           for cls in SileoBootstrapTest PhoneDisplayTest PosterCacheTest IconCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
                      ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
-                     BluetoothSinkTest TorchLinkTest FirmwareChunkLogTest \
+                     BluetoothSinkTest BluetoothHandoffTest TorchLinkTest FirmwareChunkLogTest \
                      FirmwareConnectionsTest IpaSpaceTest IpaPayloadTest \
                      InstallJobsTest MotionAxesTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest PanelOutputTest \
                      VolumeKeysTest OrientationLockSyncTest IosFileTreeTest SendToAndroidStateTest FirmwareStagingTest \
@@ -317,7 +320,7 @@ jobs:
           esac
           [ "$BASE" != "$(git rev-parse HEAD)" ] || BASE=$(git rev-parse HEAD^)
           echo "base: $(git log -1 --format='%h %s' "$BASE")"
-          TREE=$(git rev-parse "$BASE:kernel" "$BASE:CMakeLists.txt" "$BASE:scripts/build.sh" 2>/dev/null | sha256sum | cut -d' ' -f1)
+          TREE=$(git rev-parse "$BASE:kernel" "$BASE:guest/installer/adhoc_sign.h" "$BASE:CMakeLists.txt" "$BASE:scripts/build.sh" 2>/dev/null | sha256sum | cut -d' ' -f1)
           echo "sha=$BASE" >> "$GITHUB_OUTPUT"
           echo "key=ikernel-base-${NDK_VERSION}-${TREE}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
@@ -352,7 +355,7 @@ jobs:
         id: head-key
         if: github.event_name != 'pull_request'
         run: |
-          TREE=$(git rev-parse HEAD:kernel HEAD:CMakeLists.txt HEAD:scripts/build.sh | sha256sum | cut -d' ' -f1)
+          TREE=$(git rev-parse HEAD:kernel HEAD:guest/installer/adhoc_sign.h HEAD:CMakeLists.txt HEAD:scripts/build.sh | sha256sum | cut -d' ' -f1)
           echo "key=ikernel-base-${NDK_VERSION}-${TREE}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
         id: head-cache
