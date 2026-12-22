@@ -221,6 +221,7 @@ jobs:
             app/src/dev/gautier7799/pixdroid/FirmwareConnections.java tests/host/FirmwareConnectionsTest.java \
             app/src/dev/gautier7799/pixdroid/IpaPayload.java app/src/dev/gautier7799/pixdroid/IpaSpace.java \
             tests/host/IpaSpaceTest.java tests/host/IpaPayloadTest.java \
+            app/src/dev/gautier7799/pixdroid/GuestPaths.java \
             app/src/dev/gautier7799/pixdroid/InstallJobs.java tests/host/InstallJobsTest.java \
             app/src/dev/gautier7799/pixdroid/MotionAxes.java tests/host/MotionAxesTest.java \
             app/src/dev/gautier7799/pixdroid/BundleAssets.java tests/host/BundleAssetsTest.java \
