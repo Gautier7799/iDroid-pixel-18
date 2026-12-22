@@ -184,10 +184,14 @@ jobs:
 
   build:
     needs: [ios-kept, ios]
-    # ios skipped is the kept parts found; without this a skipped need skips this.
+    # ios skipped is the kept parts found; without this a skipped need skips this. A Mac the
+    # queue drops is cancelled, not failed, and GitHub answers cancelled() true for the jobs
+    # that follow one, so this is always() and asks the results it needs itself: the kept parts
+    # ios-kept has just found are everything the build takes from the Mac.
     if: >-
-      !cancelled() && needs.ios-kept.result == 'success'
-      && (needs.ios.result == 'success' || needs.ios.result == 'skipped')
+      always() && needs.ios-kept.result == 'success'
+      && (needs.ios.result == 'success' || needs.ios.result == 'skipped'
+          || (needs.ios.result == 'cancelled' && needs.ios-kept.outputs.hit == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
