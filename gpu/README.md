@@ -201,7 +201,7 @@ scripts/build-apk.sh            # the app (its package carries the display's rel
 export ANDROID_SERIAL=...       # the phone
 adb install -r build/apk/idroid.apk
 scripts/boot-gpu.sh             # scripts/boot-gpu.sh stop
-adb shell am start -n dev.idroid.panel/.MainActivity
+adb shell am start -n dev.gautier7799.pixdroid/.MainActivity
 ```
 
 `boot-gpu.sh` expects the device as `scripts/boot.sh` leaves it (the root file system in
@@ -273,7 +273,7 @@ Keep the diagnostic window short, then remove the option so the next host boot
 is back to its defaults. For the app (its `files/` directory):
 
 ```sh
-adb shell -T "run-as dev.idroid.panel sh" <<'EOF'
+adb shell -T "run-as dev.gautier7799.pixdroid sh" <<'EOF'
 set -e
 if [ -e files/gpu-host.args.before ]; then
   echo 'files/gpu-host.args.before already exists; restore it first' >&2
@@ -290,8 +290,8 @@ EOF
 #  - blanking or backgrounding: the app hides its display; the requests record
 #    state=none (an explicit clear is surface 0 with result 0; a hidden-display
 #    fallback reports IOReturn 0xe00002c7 for an individual present, or swap 0x2).
-adb shell run-as dev.idroid.panel cat files/gpu-host.log > gpu-host-trace.log
-adb shell "run-as dev.idroid.panel sh -c 'if [ -e files/gpu-host.args.before ]; then mv files/gpu-host.args.before files/gpu-host.args; else rm -f files/gpu-host.args; fi'"
+adb shell run-as dev.gautier7799.pixdroid cat files/gpu-host.log > gpu-host-trace.log
+adb shell "run-as dev.gautier7799.pixdroid sh -c 'if [ -e files/gpu-host.args.before ]; then mv files/gpu-host.args.before files/gpu-host.args; else rm -f files/gpu-host.args; fi'"
 ```
 
 For a development boot, use `HOST_FLAGS='--trace-frames -v' scripts/boot-gpu.sh`
@@ -579,7 +579,7 @@ time, and the earliest swap it may be of is reported with none, in its frame's t
 - `adb shell kill -USR1 $(adb shell cat /data/local/tmp/idroid-gpu/host.pid)`: the host's
   rings, queues, each buffer's operations, the display's events and the surfaces, into
   `host.log`. `-USR2`: every thread's frames; one at a time (sampled every 130 ms, it
-  ended the host once). The app's host: `adb shell run-as dev.idroid.panel sh -c 'kill
+  ended the host once). The app's host: `adb shell run-as dev.gautier7799.pixdroid sh -c 'kill
   -USR1 $(pidof libgpuhost.so)'`, into `files/gpu-host.log`.
   The surface poll counters track batches, IDs checked and deferred checks (including
   retries). With a host advertising `kSurfacePolling`, the kernel keeps the pages of
