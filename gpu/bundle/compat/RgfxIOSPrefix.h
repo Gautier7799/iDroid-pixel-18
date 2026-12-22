@@ -35,24 +35,19 @@ typedef NS_ENUM(NSUInteger, MTLDeviceLocation) {
 	MTLDeviceLocationUnspecified = NSUIntegerMax,
 };
 
-// Metal 4's tensor planes and forward-progress names, which the iOS 27 SDK declares and the 26
-// SDK does not. The bundle is written against macOS 27's Metal (its src/RgfxSdkCompat.h declares
-// these there), so four of its units name them and do not compile without them here
-// (RgfxCommandObjects, RgfxComputePipelineState, RgfxMetalDevice+Unsupported, RgfxTexture).
-// The names are all the build needs: the guest's Metal answers the two properties, and each use
-// asks respondsToSelector: first, while the tensor methods are refused by RGFX_UNSUPPORTED
-// before anything is called. The types are the ones the code treats them as: a plane is an
-// index, a progress use is an integer (Automatic 0, Weak 1, SIMDGroupParallel 2), minLOD is a
-// float (the bundle's own textures answer - (float)minLOD), and the attachments are an object.
-#if __IPHONE_OS_VERSION_MAX_ALLOWED < 270000
+// iOS 27 Metal names used by the Dec 15 reims-vgpu bundle (mirroring src/RgfxSdkCompat.h for
+// builds on the iOS 26 SDK).
+#if defined(__IPHONE_OS_VERSION_MAX_ALLOWED) && __IPHONE_OS_VERSION_MAX_ALLOWED < 270000
 typedef NSInteger MTLTensorPlaneType;
 typedef NSInteger MTLForwardProgressUsage;
 @class MTLTensorBufferAttachments;
-@interface MTLTextureViewDescriptor (RgfxIOS26)
-@property (nonatomic) float minLOD;
+
+@interface MTLComputePipelineDescriptor (RgfxIOSSdkCompat)
+@property(nonatomic) MTLForwardProgressUsage forwardProgressUsage;
 @end
-@interface MTLComputePipelineDescriptor (RgfxIOS26)
-@property (nonatomic) MTLForwardProgressUsage forwardProgressUsage;
+
+@interface MTLTextureViewDescriptor (RgfxIOSSdkCompat)
+@property(nonatomic) float minLOD;
 @end
 #endif
 

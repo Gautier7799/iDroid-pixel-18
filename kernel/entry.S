@@ -72,6 +72,42 @@ idroid_enter_guest_regs:
     br x16
     .size idroid_enter_guest_regs, .-idroid_enter_guest_regs
 
+// void idroid_enter_guest_state(const uint64_t state[34])
+// arm_thread_state64: x0..x28 at 0, fp 232, lr 240, sp 248, pc 256, cpsr 264. Every general
+// register comes from the state but x16, the intra-procedure scratch register, which carries
+// the branch to pc.
+    .globl idroid_enter_guest_state
+    .type idroid_enter_guest_state, %function
+idroid_enter_guest_state:
+    mov x19, x0                         // preserve state pointer across helper (noreturn)
+    bl  idroid_thread_host_for_enter    // x0 = ThreadHost* for this thread
+    msr tpidr_el0, x0                   // guest TPIDR_EL0 = ThreadHost*
+    mov x17, x19
+    ldr w9, [x17, #264]                 // cpsr: its condition flags
+    and w9, w9, #0xf0000000
+    msr nzcv, x9
+    ldr x9, [x17, #248]                 // sp
+    mov sp, x9
+    ldr x16, [x17, #256]                // pc
+    ldp x0, x1, [x17, #0]
+    ldp x2, x3, [x17, #16]
+    ldp x4, x5, [x17, #32]
+    ldp x6, x7, [x17, #48]
+    ldp x8, x9, [x17, #64]
+    ldp x10, x11, [x17, #80]
+    ldp x12, x13, [x17, #96]
+    ldp x14, x15, [x17, #112]
+    ldp x18, x19, [x17, #144]
+    ldp x20, x21, [x17, #160]
+    ldp x22, x23, [x17, #176]
+    ldp x24, x25, [x17, #192]
+    ldp x26, x27, [x17, #208]
+    ldp x28, x29, [x17, #224]
+    ldr x30, [x17, #240]
+    ldr x17, [x17, #136]
+    br x16
+    .size idroid_enter_guest_state, .-idroid_enter_guest_state
+
 // Userspace fast-svc entry reached from rewritten `svc #0x80` trampolines.
 // On entry:
 //   x17 = ThreadHost* th
@@ -123,10 +159,12 @@ idroid_fast_svc_entry:
     adrp x16, g_fast_time_boot_cnt
     ldr  x16, [x16, :lo12:g_fast_time_boot_cnt]
     sub  x0, x0, x16
-    sub  w15, w15, #1
-    cbz  w15, .Lfast_time_add_base
-    add  x0, x0, x0, lsr #2
-.Lfast_time_add_base:
+    adrp x15, g_fast_time_mul_frac
+    ldr  x15, [x15, :lo12:g_fast_time_mul_frac]
+    umulh x16, x0, x15
+    adrp x15, g_fast_time_mul_int
+    ldr  x15, [x15, :lo12:g_fast_time_mul_int]
+    madd x0, x0, x15, x16
     movz x15, #0x3600
     movk x15, #0x016e, lsl #16
     add  x0, x0, x15
@@ -269,6 +307,11 @@ idroid_signal_entry:
     ret
     .size idroid_signal_entry, .-idroid_signal_entry
 
+// Fault-contained guest memory helpers in their own section so host tests linking entry.S
+// with --gc-sections do not pull in the syscall/signal entry points above.
+    .section .text.guest_word,"ax",@progbits
+    .p2align 2
+
 // A port name is a single guest word. Give a plain store the same fault
 // recovery as compare-exchange, avoiding a process_vm_writev per name.
     .globl idroid_guest_word_fault_lo
@@ -283,6 +326,29 @@ idroid_guest_store32:
     ret
     .size idroid_guest_store32, .-idroid_guest_store32
 
+// int idroid_guest_write(void* dst, const void* src, size_t n)
+// Copies n bytes into guest memory. A store that cannot be made (unmapped or
+// write-protected guest page; CoW writes are retried by the signal handler) faults
+// inside [fault_lo, fault_hi), which signals.cpp redirects to recover (-1).
+    .globl idroid_guest_write
+    .type idroid_guest_write, %function
+idroid_guest_write:
+    cbz x2, 3f
+1:  cmp x2, #8
+    b.lo 2f
+    ldr x3, [x1], #8
+    str x3, [x0], #8
+    sub x2, x2, #8
+    b.ne 1b
+    b 3f
+2:  ldrb w3, [x1], #1
+    strb w3, [x0], #1
+    subs x2, x2, #1
+    b.ne 2b
+3:  mov w0, #0
+    ret
+    .size idroid_guest_write, .-idroid_guest_write
+
 // int idroid_guest_cas32(uint32_t* addr, uint32_t* expected, uint32_t desired)
 // Fault-contained 32-bit sequentially-consistent compare-exchange on guest memory.
 // Returns 1 on swap, 0 on mismatch (*expected updated), -1 on SIGSEGV/SIGBUS.
@@ -296,7 +362,6 @@ idroid_guest_cas32:
     cmp w4, w3
     b.ne 2f
     stlxr w5, w2, [x0]
-idroid_guest_word_fault_hi:
     cbnz w5, 1b
     mov w0, #1
     ret
@@ -304,10 +369,121 @@ idroid_guest_word_fault_hi:
     str w4, [x1]
     mov w0, #0
     ret
+    .size idroid_guest_cas32, .-idroid_guest_cas32
+
+// int idroid_guest_load_acq(const void* addr, uint64_t* out, unsigned size)
+// Fault-contained load-acquire (1, 2, 4, or 8 bytes) on guest memory for software
+// FEAT_LRCPC2 emulation. Naturally aligned accesses use ldar{b,h,w,x}; unaligned accesses
+// use ldr{h,w,x} + dmb ishld so hosts without FEAT_LSE2 do not take an alignment fault.
+// Returns 0 on success (*out zero-extended), -1 on SIGSEGV/SIGBUS.
+    .globl idroid_guest_load_acq
+    .type idroid_guest_load_acq, %function
+idroid_guest_load_acq:
+    cmp w2, #1
+    b.eq .Lla_1
+    cmp w2, #2
+    b.eq .Lla_2
+    cmp w2, #4
+    b.eq .Lla_4
+    cmp w2, #8
+    b.eq .Lla_8
+    mov w0, #-1
+    ret
+.Lla_1:
+    ldarb w3, [x0]
+    b .Lla_done
+.Lla_2:
+    tst x0, #1
+    b.ne .Lla_2u
+    ldarh w3, [x0]
+    b .Lla_done
+.Lla_2u:
+    ldrh w3, [x0]
+    dmb ishld
+    b .Lla_done
+.Lla_4:
+    tst x0, #3
+    b.ne .Lla_4u
+    ldar w3, [x0]
+    b .Lla_done
+.Lla_4u:
+    ldr w3, [x0]
+    dmb ishld
+    b .Lla_done
+.Lla_8:
+    tst x0, #7
+    b.ne .Lla_8u
+    ldar x3, [x0]
+    b .Lla_done
+.Lla_8u:
+    ldr x3, [x0]
+    dmb ishld
+.Lla_done:
+    str x3, [x1]
+    mov w0, #0
+    ret
+    .size idroid_guest_load_acq, .-idroid_guest_load_acq
+
+// int idroid_guest_store_rel(void* addr, uint64_t val, unsigned size)
+// Fault-contained store-release (1, 2, 4, or 8 bytes) on guest memory for software
+// FEAT_LRCPC2 emulation. Naturally aligned accesses use stlr{b,h,w,x}; unaligned accesses
+// issue dmb ish before str{h,w,x}. Returns 0 on success, -1 on SIGSEGV/SIGBUS.
+    .globl idroid_guest_store_rel
+    .type idroid_guest_store_rel, %function
+idroid_guest_store_rel:
+    cmp w2, #1
+    b.eq .Lsr_1
+    cmp w2, #2
+    b.eq .Lsr_2
+    cmp w2, #4
+    b.eq .Lsr_4
+    cmp w2, #8
+    b.eq .Lsr_8
+    mov w0, #-1
+    ret
+.Lsr_1:
+    stlrb w1, [x0]
+    mov w0, #0
+    ret
+.Lsr_2:
+    tst x0, #1
+    b.ne .Lsr_2u
+    stlrh w1, [x0]
+    mov w0, #0
+    ret
+.Lsr_2u:
+    dmb ish
+    strh w1, [x0]
+    mov w0, #0
+    ret
+.Lsr_4:
+    tst x0, #3
+    b.ne .Lsr_4u
+    stlr w1, [x0]
+    mov w0, #0
+    ret
+.Lsr_4u:
+    dmb ish
+    str w1, [x0]
+    mov w0, #0
+    ret
+.Lsr_8:
+    tst x0, #7
+    b.ne .Lsr_8u
+    stlr x1, [x0]
+    mov w0, #0
+    ret
+.Lsr_8u:
+    dmb ish
+    str x1, [x0]
+    mov w0, #0
+    ret
+    .size idroid_guest_store_rel, .-idroid_guest_store_rel
+
+idroid_guest_word_fault_hi:
 idroid_guest_word_recover:
     clrex
     mov w0, #-1
     ret
-    .size idroid_guest_cas32, .-idroid_guest_cas32
 
     .section .note.GNU-stack,"",%progbits
