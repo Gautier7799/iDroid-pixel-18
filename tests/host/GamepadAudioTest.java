@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-package dev.idroid.panel;
+package dev.gautier7799.pixdroid;
 
-import static dev.idroid.panel.GamepadAudio.identifies;
-import static dev.idroid.panel.GamepadAudio.playback;
+import static dev.gautier7799.pixdroid.GamepadAudio.identifies;
+import static dev.gautier7799.pixdroid.GamepadAudio.playback;
 
 /** Host JVM: no USB devices, Android services or media playback needed. */
 public final class GamepadAudioTest {
