@@ -10,7 +10,7 @@ from test_network_dns import PANEL, STUBS as NETWORK_STUBS
 
 
 STUBS = dict(NETWORK_STUBS)
-del STUBS["dev.idroid.panel.WifiLink"]
+del STUBS["dev.gautier7799.pixdroid.WifiLink"]
 STUBS.update({
     "android.content.Context": """
         public static final int RECEIVER_NOT_EXPORTED = 4;
@@ -143,12 +143,12 @@ STUBS.update({
         }
     """,
     "android.os.Process": "public static int myUid() { return 42; }",
-    "dev.idroid.panel.Kernel": "static java.io.File home(android.content.Context c) { return new java.io.File(\".\"); }",
-    "dev.idroid.panel.Device": """
+    "dev.gautier7799.pixdroid.Kernel": "static java.io.File home(android.content.Context c) { return new java.io.File(\".\"); }",
+    "dev.gautier7799.pixdroid.Device": """
         static Device current(android.content.Context c) { return new Device(); }
         boolean ios() { return false; }
     """,
-    "dev.idroid.panel.HostPrivilege": """
+    "dev.gautier7799.pixdroid.HostPrivilege": """
         static void onWifiLinkStarted(android.content.Context c) {}
         static void onWifiLinkStopped() {}
         static boolean isAvailable() { return false; }
@@ -158,7 +158,7 @@ STUBS.update({
     """,
 })
 
-DRIVER = r"""package dev.idroid.panel;
+DRIVER = r"""package dev.gautier7799.pixdroid;
 import android.content.*;
 import android.net.*;
 import java.nio.*;
@@ -279,4 +279,4 @@ class WifiLinkTest(unittest.TestCase):
             sources = [PANEL / name for name in ("WifiLink.java", "LocalSocketInput.java", "BootWait.java")]
             subprocess.run(["javac", "--release", "8", "-Xlint:-options", "-d", tmp,
                             *folder.glob("*.java"), *sources], check=True)
-            subprocess.run(["java", "-cp", tmp, "dev.idroid.panel.WifiReplay"], check=True, timeout=20)
+            subprocess.run(["java", "-cp", tmp, "dev.gautier7799.pixdroid.WifiReplay"], check=True, timeout=20)
