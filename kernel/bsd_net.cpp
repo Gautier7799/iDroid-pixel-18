@@ -4636,6 +4636,29 @@ Sys dns4(const uint64_t* a) {
   return cap < bytes ? Sys::fail(d::ENOMEM_) : Sys::ok();
 }
 
+// The phone's telephony, as TelephonyLink published it: telephony-v1 beside the root, handed to
+// the guest byte for byte. The format belongs to the app (TelephonyStatus.java); an absent file
+// is an empty value, not an error, so a guest reads "nothing published" rather than a failure.
+Sys telephony(const uint64_t* a) {
+  if (a[4]) return Sys::fail(d::EPERM_);
+  char file[path::kMax + 32];
+  snprintf(file, sizeof file, "%s/../telephony-v1", path::root());
+  char text[4096];
+  size_t bytes = 0;
+  if (FILE* f = fopen(file, "rb")) {
+    bytes = fread(text, 1, sizeof text, f);
+    fclose(f);
+  }
+  if (!a[3]) return a[2] ? Sys::fail(d::EFAULT_) : Sys::ok();
+  if (!a[2]) return copy_out(a[3], &bytes, sizeof bytes) ? Sys::ok() : Sys::fail(d::EFAULT_);
+  uint64_t cap = 0;
+  if (!copy_in(&cap, a[3], sizeof cap)) return Sys::fail(d::EFAULT_);
+  uint64_t n = std::min(cap, static_cast<uint64_t>(bytes));
+  if (n && !copy_out(a[2], text, n)) return Sys::fail(d::EFAULT_);
+  if (!copy_out(a[3], &bytes, sizeof bytes)) return Sys::fail(d::EFAULT_);
+  return cap < bytes ? Sys::fail(d::ENOMEM_) : Sys::ok();
+}
+
 // Parse a connected Android dnsproxyd stream after sending a getaddrinfo query.
 // Presence, flags, family, type, protocol, address length, and canon_len are big-endian;
 // the sockaddr payload itself is native. Drains ai_canonname and non-IPv4 records cleanly.
