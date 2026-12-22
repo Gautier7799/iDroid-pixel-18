@@ -1150,6 +1150,7 @@ public final class MainActivity extends Activity {
         }
         resumed = true;
         refreshPowerState();
+        if (Device.current(this) == Device.PHONE) CellStatusMonitor.refresh();
         bluetooth.focus(hasWindowFocus() && !isInPictureInPictureMode());
         syncGuestDisplay();
         syncDisplayRefreshRate();
