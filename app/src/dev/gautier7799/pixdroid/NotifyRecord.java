@@ -81,35 +81,35 @@ final class NotifyRecord {
                 && category.equals(other.category);
     }
 
-    private static String escape(String value) {
+    /**
+     * The bridge's own escaping, as guest/bridge/idld_text.h reads it: a percent, a newline and a
+     * carriage return are the three a value cannot hold, and nothing else is touched.
+     */
+    static String escape(String value) {
         if (value == null) return "";
         StringBuilder out = new StringBuilder(value.length());
-        for (int i = 0; i < value.length(); i++) {
+        for (int i = 0; i < value.length(); ++i) {
             char c = value.charAt(i);
-            switch (c) {
-                case '\\': out.append("\\\\"); break;
-                case '\n': out.append("\\n"); break;
-                case '\r': out.append("\\r"); break;
-                case '=': out.append("\\e"); break;
-                default: out.append(c);
-            }
+            if (c == '%') out.append("%25");
+            else if (c == '\n') out.append("%0A");
+            else if (c == '\r') out.append("%0D");
+            else out.append(c);
         }
         return out.toString();
     }
 
-    private static String unescape(String value) {
+    static String unescape(String value) {
+        if (value == null || value.indexOf('%') < 0) return value == null ? "" : value;
         StringBuilder out = new StringBuilder(value.length());
-        for (int i = 0; i < value.length(); i++) {
+        for (int i = 0; i < value.length(); ++i) {
             char c = value.charAt(i);
-            if (c != '\\' || i + 1 >= value.length()) { out.append(c); continue; }
-            char next = value.charAt(++i);
-            switch (next) {
-                case 'n': out.append('\n'); break;
-                case 'r': out.append('\r'); break;
-                case 'e': out.append('='); break;
-                case '\\': out.append('\\'); break;
-                default: out.append('\\').append(next);
+            if (c == '%' && i + 2 < value.length()) {
+                String code = value.substring(i + 1, i + 3);
+                if (code.equals("25")) { out.append('%'); i += 2; continue; }
+                if (code.equals("0A")) { out.append('\n'); i += 2; continue; }
+                if (code.equals("0D")) { out.append('\r'); i += 2; continue; }
             }
+            out.append(c);
         }
         return out.toString();
     }
