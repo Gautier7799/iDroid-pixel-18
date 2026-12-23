@@ -88,6 +88,20 @@ final class TelephonyLink {
         return new File(Device.PHONE.home(c), "telephony.sock");
     }
 
+    /** The link a report may describe: its socket, its guest, and none of what it carried. */
+    static String diagnosticSummary(Context c) {
+        File socket = socketPath(c);
+        StringBuilder s = new StringBuilder("telephony.sock: ");
+        if (!socket.exists()) {
+            s.append("absent");
+        } else {
+            s.append("present, ").append(socket.length()).append(" bytes, ")
+                    .append((System.currentTimeMillis() - socket.lastModified()) / 1000).append(" s old");
+        }
+        s.append(", guest=").append(isGuestConnected() ? "connected" : "waiting").append('\n');
+        return s.toString();
+    }
+
     static void registerHandler(int domainMask, FrameHandler handler) {
         if (handler == null) {
             handlers.remove(domainMask & DOMAIN_MASK);

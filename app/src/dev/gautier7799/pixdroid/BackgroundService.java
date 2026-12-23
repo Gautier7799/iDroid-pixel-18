@@ -37,6 +37,9 @@ public final class BackgroundService extends Service {
 
     /** The system has ended: the notification goes, and the process is no longer held. */
     static void stop() {
+        // iOS stops with this process: what carries the phone's messages stops with it.
+        // While the app is off-screen but still running, SmsLink keeps collecting.
+        SmsLink.stop();
         BackgroundService s = running;
         if (s != null) s.stopSelf();
     }

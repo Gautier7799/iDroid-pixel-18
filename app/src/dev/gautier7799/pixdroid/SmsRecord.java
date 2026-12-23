@@ -26,7 +26,11 @@ final class SmsRecord {
     String address = "";
     String body = "";
     long timestamp;              // epoch milliseconds
-    String state = "received";   // received, sent, failed, pending, error
+    // received, pending, submitted, sent, delivered, failed: the last three are what the
+    // network reported back, not what this app hoped for when it handed the message over.
+    String state = "received";
+    String uuid = "";            // the guest's name for a request; "in-<id>" for a message received
+    String reason = "";          // why a send failed, in the radio's words: no number, no body
 
     String encode() {
         Map<String, String> fields = new LinkedHashMap<>();
@@ -36,6 +40,8 @@ final class SmsRecord {
         fields.put("body", body);
         fields.put("ts", Long.toString(timestamp));
         fields.put("state", state);
+        fields.put("uuid", uuid);
+        fields.put("reason", reason);
         StringBuilder out = new StringBuilder(VERSION).append('\n');
         for (Map.Entry<String, String> field : fields.entrySet())
             out.append(field.getKey()).append('=').append(escape(field.getValue())).append('\n');
@@ -62,6 +68,8 @@ final class SmsRecord {
         record.body = value(fields, "body", "");
         record.timestamp = number(fields, "ts", 0);
         record.state = value(fields, "state", "received");
+        record.uuid = value(fields, "uuid", "");
+        record.reason = value(fields, "reason", "");
         return record;
     }
 
