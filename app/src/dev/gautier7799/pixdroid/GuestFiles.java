@@ -484,6 +484,9 @@ final class GuestFiles {
                     java.util.Arrays.asList(fwprep.getPath(), "job", "-root", root.getPath()));
             if (packages) command.add("-packages");
             if (CarPlay.enabled(c)) command.add("-carplay");
+            // The SMS bridge's setting: imagent serves Messages' store and its service lookups,
+            // and fwprep brings the firmware's own job back on demand only while it is on.
+            if (SmsLink.granted(c)) command.add("-sms");
             if (islandFill != null) {
                 command.add("-island-fill");
                 command.add(islandFill);

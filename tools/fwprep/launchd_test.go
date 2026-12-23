@@ -4610,6 +4610,79 @@ func TestTelephonydAndImagentTogether(t *testing.T) {
 	if got := jobs()[telephonyJobKey]; !reflect.DeepEqual(got, telephonyJob()) {
 		t.Errorf("telephonyd job = %#v after the setting went off", got)
 	}
+	if got := disabled()["com.apple.imagent"]; got != true {
+		t.Errorf("imagent = %#v with the SMS setting off, want it disabled again", got)
+	}
+
+	// The root is stamped by now: the setting coming back on must still bring imagent, though
+	// the pruning the stamp covers is not repeated.
+	if err := jobCmd([]string{"-root", root, "-sms"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := jobs()[imagentKey]; !reflect.DeepEqual(got, want) {
+		t.Errorf("imagent job = %#v after the setting came back on", got)
+	}
+	if got := disabled()["com.apple.imagent"]; got != nil {
+		t.Errorf("imagent still disabled after the setting came back on: %#v", got)
+	}
+}
+
+// dnsJob took its definition out of ownJobs without changing it: the same label, the same
+// dnssd service taken from mDNSResponder, and mDNSResponder left to run on demand.
+func TestDnsJobMatchesTheJobItReplaced(t *testing.T) {
+	want := map[string]any{
+		"Label":            "dev.idroid.dns",
+		"ProgramArguments": []any{"/usr/libexec/idroid-dns"},
+		"UserName":         "mobile",
+		"MachServices":     map[string]any{"com.apple.dnssd.service": true},
+		"RunAtLoad":        true,
+		"KeepAlive":        true,
+	}
+	if got := dnsJob(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("dnsJob = %#v, want %#v", got, want)
+	}
+
+	root := t.TempDir()
+	xpc := filepath.Join(root, "System/Library/xpc")
+	if err := os.MkdirAll(filepath.Join(root, "usr/libexec"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(xpc, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(root, "usr/libexec/idroid-dns"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const mdnsKey = "/System/Library/LaunchDaemons/com.apple.mDNSResponder.plist"
+	cache := filepath.Join(xpc, "launchd.plist")
+	doc := map[string]any{"LaunchDaemons": map[string]any{
+		mdnsKey: map[string]any{
+			"Label":        "com.apple.mDNSResponder",
+			"MachServices": map[string]any{"com.apple.dnssd.service": true, "com.apple.mDNSResponder": true},
+			"RunAtLoad":    true,
+		},
+	}}
+	if err := writePlist(cache, doc); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureOwnJobs(root); err != nil {
+		t.Fatal(err)
+	}
+	jobs, ok := binaryLaunchdJobs(cache)
+	if !ok {
+		t.Fatal("launchd.plist is not readable")
+	}
+	if got := jobs[dnsJobKey]; !reflect.DeepEqual(got, want) {
+		t.Errorf("registered DNS job = %#v, want %#v", got, want)
+	}
+	mdns, _ := jobs[mdnsKey].(map[string]any)
+	services, _ := mdns["MachServices"].(map[string]any)
+	if services["com.apple.dnssd.service"] != nil {
+		t.Error("mDNSResponder kept the dnssd service idroid-dns serves")
+	}
+	if services["com.apple.mDNSResponder"] != true || mdns["RunAtLoad"] != true {
+		t.Errorf("mDNSResponder = %#v, want its own service and RunAtLoad", mdns)
+	}
 }
 
 // Pruning removes exactly the disabled labels' jobs: no daemon outside the list loses its

@@ -244,6 +244,11 @@ host scripts. To add a new patch to the shared cache:
   keeps their Mach services available on demand. A subsequent boot without
   the option removes them unless a package still requests them. For the
   connection procedure see [wireless setup](../guest/carplay/README.md#wireless-setup).
+- **Messages.** With the SMS permissions granted, the app supplies `-sms` to
+  `fwprep job`. This brings `imagent` back from the saved job cache, on demand and
+  with the firmware's own definition, so Messages has its store and its service
+  lookups. Without the option (or without the permissions) `imagent` stays disabled
+  with the account services. Nothing here writes to the Messages database.
 - **Launch daemons of packages (experimental):** with the Sileo setting on, the app runs
   `fwprep job -packages`, which copies the jobs packages have put in
   `/var/jb/Library/LaunchDaemons/*.plist` into that cache (`tools/fwprep/pkgjobs.go`), under
