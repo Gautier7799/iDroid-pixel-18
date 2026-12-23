@@ -257,6 +257,7 @@ jobs:
             app/src/dev/gautier7799/pixdroid/ThermalSnapshot.java tests/android/ThermalSnapshotTest.java \
             app/src/dev/gautier7799/pixdroid/TelephonyStatus.java tests/android/TelephonyStatusTest.java \
             app/src/dev/gautier7799/pixdroid/SmsRecord.java tests/android/SmsRecordTest.java \
+            app/src/dev/gautier7799/pixdroid/SmsState.java tests/android/SmsStateTest.java \
             app/src/dev/gautier7799/pixdroid/NetworkSummary.java tests/host/NetworkSummaryTest.java \
             app/src/dev/gautier7799/pixdroid/PhantomGuide.java tests/android/PhantomGuideTest.java
           for cls in SileoBootstrapTest PhoneDisplayTest PosterCacheTest IconCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
@@ -269,7 +270,7 @@ jobs:
                      CameraSelectionTest \
                      BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest CellStatusStateTest NotifyStateTest ExitSummaryTest HapticDetectorTest NetworkReportTest \
                      UpdateSiteTest UpdateFeedTest NetworkSummaryTest ThermalSnapshotTest MacKeyMapCharTest PhantomGuideTest \
-                     TelephonyStatusTest SmsRecordTest; do
+                     TelephonyStatusTest SmsRecordTest SmsStateTest; do
             java -cp build/host/java-classes "dev.gautier7799.pixdroid.$cls"
           done
           ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
@@ -487,6 +488,7 @@ jobs:
       - id: key
         run: |
           INPUTS=$(git ls-files -s -- tests/guest tests/abi 'guest/installer/*.h' guest/location/host-fix.h guest/panel \
+            'guest/sms/*.h' 'guest/telephony/*.h' \
             scripts/build-guest.sh scripts/test-abi.sh scripts/abi-compare.py)
           [ -n "$INPUTS" ]
           echo "key=guest-xcode-${XCODE_VERSION}-$(printf '%s\n' "$INPUTS" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -523,13 +525,23 @@ jobs:
           mkdir -p build/guest
           cp -a "$from"/. build/guest/
           echo "hit=true" >> "$GITHUB_OUTPUT"
+      # A miss is the ordinary case after a change to a test's source, and it is not this job's
+      # failure: `guest-build` makes the programs on a Mac and `guest` takes them from its
+      # artifact. So this step answers a question ("are they here?") instead of failing: it
+      # writes `state`, and the save and the upload below read it. A real failure still fails -
+      # the programs being absent is not one, and nothing else is tolerated.
       - name: The programs
         id: verify
         run: |
-          ls -l build/guest | head -20
-          test -s build/guest/hello
+          ls -l build/guest | head -20 || true
+          if [ -s build/guest/hello ]; then
+            echo "state=kept" >> "$GITHUB_OUTPUT"
+          else
+            echo "state=absent" >> "$GITHUB_OUTPUT"
+            echo "The programs are not in this cache key: guest-build makes them."
+          fi
       - uses: actions/cache/save@v6
-        if: steps.verify.outcome == 'success'
+        if: steps.verify.outputs.state == 'kept'
         continue-on-error: true
         with:
           path: build/guest
@@ -537,7 +549,7 @@ jobs:
       # `guest` takes these, not the cache: the key may hold a Mac's partial build that no
       # later save can replace, and the artifact is the bytes this job has just checked.
       - uses: actions/upload-artifact@v7
-        if: steps.verify.outcome == 'success'
+        if: steps.verify.outputs.state == 'kept'
         with:
           name: guest-programs
           path: build/guest
