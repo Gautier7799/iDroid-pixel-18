@@ -4,13 +4,18 @@ package dev.gautier7799.pixdroid;
 
 import android.Manifest;
 import android.app.Activity;
+import android.app.PendingIntent;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
 import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.database.ContentObserver;
 import android.database.Cursor;
 import android.net.Uri;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.Telephony;
@@ -46,9 +51,19 @@ final class SmsLink {
     private static final long POLL_MS = 2000;
     private static final int MAX_READ = 50;           // one poll's worth, so a full inbox is not a burst
 
+    // What the network says about a message handed over: the radio's own answer, not this
+    // app's hope. {@code SENT} is the network's acknowledgement, {@code DELIVERED} the
+    // recipient's handset's.
+    private static final String SENT_ACTION = "dev.gautier7799.pixdroid.action.SMS_SENT";
+    private static final String DELIVERED_ACTION = "dev.gautier7799.pixdroid.action.SMS_DELIVERED";
+    private static final String EXTRA_NAME = "name";
+    private static final String TAKEN = ".taken";
+
     private static Context context;
     private static ContentObserver observer;
     private static ScheduledExecutorService worker;
+    private static BroadcastReceiver results;
+    private static BroadcastReceiver arrivals;
     private static boolean running;
 
     private SmsLink() {}
@@ -56,10 +71,23 @@ final class SmsLink {
     static void ask(Activity a) {
         if (granted(a)) return;
         SharedPreferences prefs = a.getSharedPreferences("panel", Context.MODE_PRIVATE);
-        if (prefs.getBoolean(ASKED, false)) return;
+        // Asked before, and refused for good: Android stops showing the dialog, so a second
+        // ask is silence. A refusal the system still explains is asked again.
+        boolean settled = prefs.getBoolean(ASKED, false)
+                && !a.shouldShowRequestPermissionRationale(Manifest.permission.SEND_SMS);
+        if (settled) return;
         prefs.edit().putBoolean(ASKED, true).apply();
-        a.requestPermissions(new String[] {Manifest.permission.SEND_SMS, Manifest.permission.READ_SMS},
-                REQUEST);
+        a.requestPermissions(new String[] {Manifest.permission.SEND_SMS, Manifest.permission.READ_SMS,
+                Manifest.permission.RECEIVE_SMS}, REQUEST);
+    }
+
+    /** The result of {@link #ask}: a grant clears the mark, so a later denial can ask again. */
+    static void permissionResult(Activity a, int[] results) {
+        boolean granted = results != null && results.length > 0;
+        for (int i = 0; granted && i < results.length; ++i)
+            granted = results[i] == PackageManager.PERMISSION_GRANTED;
+        if (granted) a.getSharedPreferences("panel", Context.MODE_PRIVATE).edit()
+                .remove(ASKED).apply();
     }
 
     static boolean granted(Context c) {
@@ -67,10 +95,17 @@ final class SmsLink {
                 && c.checkSelfPermission(Manifest.permission.READ_SMS) == PackageManager.PERMISSION_GRANTED;
     }
 
+    /** Whether the phone may hand a message over as it arrives, instead of at the next poll. */
+    private static boolean canReceive(Context c) {
+        return c.checkSelfPermission(Manifest.permission.RECEIVE_SMS) == PackageManager.PERMISSION_GRANTED;
+    }
+
     static synchronized void start(Context c) {
         if (!granted(c)) return;
         context = c.getApplicationContext();
         if (running) {
+            // A grant that arrived after the link started still brings messages as they are.
+            if (arrivals == null && canReceive(context)) registerArrivals(context);
             readInbox();
             return;
         }
@@ -94,11 +129,70 @@ final class SmsLink {
             Log.w(TAG, "Cannot watch the phone's messages", e);
         }
         running = true;
+        receivers(context, true);
         readInbox();
         worker.scheduleWithFixedDelay(SmsLink::sendRequests, 0, POLL_MS, TimeUnit.MILLISECONDS);
     }
 
+    /**
+     * The radio's answers and, when the phone allows it, a message as it arrives. Both are the
+     * app's own broadcasts: a message's file name travels with the send, never its body.
+     */
+    private static void receivers(Context c, boolean register) {
+        if (register) {
+            results = new BroadcastReceiver() {
+                @Override public void onReceive(Context ctx, Intent intent) {
+                    if (intent == null) return;
+                    boolean delivered = DELIVERED_ACTION.equals(intent.getAction());
+                    answer(ctx, intent.getStringExtra(EXTRA_NAME), delivered, getResultCode());
+                }
+            };
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(SENT_ACTION);
+            filter.addAction(DELIVERED_ACTION);
+            registerReceiver(c, results, filter, true);
+            registerArrivals(c);
+            return;
+        }
+        for (BroadcastReceiver receiver : new BroadcastReceiver[] {results, arrivals}) {
+            if (receiver == null || c == null) continue;
+            try {
+                c.unregisterReceiver(receiver);
+            } catch (RuntimeException ignored) {
+                // Unregistered with the process; nothing to undo.
+            }
+        }
+        results = null;
+        arrivals = null;
+    }
+
+    private static void registerArrivals(Context c) {
+        if (arrivals != null || c == null || !canReceive(c)) return;
+        arrivals = new BroadcastReceiver() {
+            @Override public void onReceive(Context ctx, Intent intent) {
+                readInbox();
+            }
+        };
+        registerReceiver(c, arrivals, new IntentFilter(Telephony.Sms.Intents.SMS_RECEIVED_ACTION), false);
+    }
+
+    /**
+     * The radio's answer is sent by the phone app through this app's own PendingIntent, so the
+     * receiver has to accept a broadcast from another uid (exported). A forged answer can only
+     * relabel a message that already exists: {@link #update} ignores a name with no file.
+     */
+    private static void registerReceiver(Context c, BroadcastReceiver receiver, IntentFilter filter,
+                                         boolean exported) {
+        if (Build.VERSION.SDK_INT >= 33) {
+            c.registerReceiver(receiver, filter,
+                    exported ? Context.RECEIVER_EXPORTED : Context.RECEIVER_NOT_EXPORTED);
+        } else {
+            c.registerReceiver(receiver, filter);
+        }
+    }
+
     static synchronized void stop() {
+        receivers(context, false);
         if (observer != null && context != null) {
             try {
                 context.getContentResolver().unregisterContentObserver(observer);
@@ -149,6 +243,7 @@ final class SmsLink {
                 record.body = body == null ? "" : body;
                 record.timestamp = date;
                 record.state = "received";
+                record.uuid = "in-" + id;
                 write(dir(c, SmsRecord.INBOX),
                         id + "-" + date, record.encode());
             }
@@ -164,7 +259,8 @@ final class SmsLink {
         File[] requests = outbox.listFiles();
         if (requests == null) return;
         for (File request : requests) {
-            if (!request.isFile() || request.getName().startsWith(".")) continue;
+            String name = request.getName();
+            if (!request.isFile() || name.startsWith(".")) continue;
             SmsRecord record;
             try {
                 record = SmsRecord.decode(read(request));
@@ -177,33 +273,146 @@ final class SmsLink {
                 continue;
             }
             record.direction = "out";
-            record.state = send(c, record.address, record.body);
-            write(dir(c, SmsRecord.SENT), request.getName(), record.encode());
-            request.delete();
+            if (record.uuid == null || record.uuid.isEmpty()) record.uuid = name;
+            // Answered already: the same request must never be sent twice, whatever restarts.
+            if (new File(dir(c, SmsRecord.SENT), name).isFile()) {
+                request.delete();
+                continue;
+            }
+            record.state = "pending";
+            write(dir(c, SmsRecord.SENT), name, record.encode());
+            // Taken before the radio sees it: a crash between the two leaves a record that
+            // says "submitted" and no request to send again.
+            File taken = new File(outbox, "." + name + TAKEN);
+            if (!request.renameTo(taken)) {
+                Log.w(TAG, "Cannot take a message request");
+                continue;
+            }
+            record.state = send(c, record, name);
+            write(dir(c, SmsRecord.SENT), name, record.encode());
+            if (!"submitted".equals(record.state)) taken.delete();
         }
     }
 
-    /** "sent", or why not; the guest reads the state and shows it, nothing is retried silently. */
-    private static String send(Context c, String address, String body) {
-        if (address == null || address.isEmpty()) return "failed: address";
-        if (body == null || body.isEmpty()) return "failed: empty";
+    /**
+     * Hands the message to the radio and returns "submitted", or why it did not: the answer
+     * arrives later as a broadcast, see {@link #answer}.
+     */
+    private static String send(Context c, SmsRecord record, String name) {
+        if (record.address == null || record.address.isEmpty()) return failed("address");
+        if (record.body == null || record.body.isEmpty()) return failed("empty");
         try {
             SmsManager manager = SmsManager.getDefault();
-            if (manager == null) return "failed: no radio";
-            ArrayList<String> parts = manager.divideMessage(body);
-            if (parts != null && parts.size() > 1)
-                manager.sendMultipartTextMessage(address, null, parts, null, null);
-            else
-                manager.sendTextMessage(address, null, body, null, null);
-            return "sent";
+            if (manager == null) return failed("no radio");
+            PendingIntent sent = answerIntent(c, SENT_ACTION, name, 0);
+            PendingIntent delivered = answerIntent(c, DELIVERED_ACTION, name, 1);
+            ArrayList<String> parts = manager.divideMessage(record.body);
+            if (parts != null && parts.size() > 1) {
+                ArrayList<PendingIntent> sentParts = new ArrayList<>(parts.size());
+                ArrayList<PendingIntent> deliveredParts = new ArrayList<>(parts.size());
+                for (int i = 0; i < parts.size(); ++i) {
+                    sentParts.add(sent);
+                    deliveredParts.add(delivered);
+                }
+                manager.sendMultipartTextMessage(record.address, null, parts, sentParts, deliveredParts);
+            } else {
+                manager.sendTextMessage(record.address, null, record.body, sent, delivered);
+            }
+            return "submitted";
         } catch (SecurityException e) {
-            return "failed: permission";
+            return failed("permission");
         } catch (IllegalArgumentException e) {
-            return "failed: address";
+            return failed("address");
         } catch (RuntimeException e) {
             Log.w(TAG, "The phone could not send a message", e);
-            return "failed: radio";
+            return failed("radio");
         }
+    }
+
+    private static PendingIntent answerIntent(Context c, String action, String name, int slot) {
+        Intent intent = new Intent(action).setPackage(c.getPackageName()).putExtra(EXTRA_NAME, name);
+        return PendingIntent.getBroadcast(c, name.hashCode() * 2 + slot, intent,
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+    }
+
+    /** The radio's answer for one message: whether the network took it, and the handset got it. */
+    private static void answer(Context c, String name, boolean delivered, int code) {
+        if (name == null || c == null) return;
+        if (code == Activity.RESULT_OK) {
+            update(c, name, delivered ? "delivered" : "sent", "");
+        } else {
+            String reason = reasonFor(code);
+            update(c, name, failed(reason), reason);
+        }
+        File taken = new File(dir(c, SmsRecord.OUTBOX), "." + name + TAKEN);
+        if (taken.isFile()) taken.delete();
+    }
+
+    private static String reasonFor(int code) {
+        switch (code) {
+            case SmsManager.RESULT_ERROR_NO_SERVICE: return "no service";
+            case SmsManager.RESULT_ERROR_RADIO_OFF: return "radio off";
+            case SmsManager.RESULT_ERROR_NULL_PDU: return "null pdu";
+            case SmsManager.RESULT_ERROR_LIMIT_EXCEEDED: return "limit exceeded";
+            case SmsManager.RESULT_ERROR_FDN_CHECK_FAILURE: return "fdn";
+            default: return "generic";
+        }
+    }
+
+    private static String failed(String reason) {
+        return "failed: " + reason;
+    }
+
+    /** Rewrites one answer's state, keeping its body and its name. */
+    private static void update(Context c, String name, String state, String reason) {
+        File answer = new File(dir(c, SmsRecord.SENT), name);
+        if (!answer.isFile()) return;
+        try {
+            SmsRecord record = SmsRecord.decode(read(answer));
+            if (record == null) return;
+            record.state = state;
+            record.reason = reason == null ? "" : reason;
+            write(dir(c, SmsRecord.SENT), name, record.encode());
+        } catch (IOException e) {
+            Log.w(TAG, "Cannot update a message's state", e);
+        }
+    }
+
+    /**
+     * What a report may say about this path: permissions, names and counts, never a message,
+     * a number or a body.
+     */
+    static String diagnosticSummary(Context c) {
+        StringBuilder s = new StringBuilder();
+        s.append("permissions: send=").append(has(c, Manifest.permission.SEND_SMS))
+                .append(" read=").append(has(c, Manifest.permission.READ_SMS))
+                .append(" receive=").append(has(c, Manifest.permission.RECEIVE_SMS)).append('\n');
+        s.append("running=").append(running).append(" last-id=")
+                .append(c.getSharedPreferences("panel", Context.MODE_PRIVATE).getLong(LAST_ID, 0))
+                .append('\n');
+        for (String name : new String[] {SmsRecord.INBOX, SmsRecord.OUTBOX, SmsRecord.SENT})
+            s.append(name).append(": ").append(count(dir(c, name))).append('\n');
+        return s.toString();
+    }
+
+    private static String has(Context c, String permission) {
+        return c.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED ? "granted" : "denied";
+    }
+
+    /** "3 files, 4096 bytes, newest 12 s ago" and nothing about what they hold. */
+    private static String count(File dir) {
+        File[] files = dir.listFiles();
+        if (files == null) return "absent";
+        int n = 0;
+        long bytes = 0, newest = 0;
+        for (File f : files) {
+            if (!f.isFile() || f.getName().startsWith(".")) continue;
+            ++n;
+            bytes += f.length();
+            newest = Math.max(newest, f.lastModified());
+        }
+        Long age = newest == 0 ? null : (System.currentTimeMillis() - newest) / 1000;
+        return n + " files, " + bytes + " bytes, newest " + (age == null ? "never" : age + " s ago");
     }
 
     /** The guest reads these, so they live in its own Library, not in the app's storage. */

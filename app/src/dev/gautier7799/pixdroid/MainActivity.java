@@ -1468,7 +1468,10 @@ public final class MainActivity extends Activity {
         if (request == CameraLink.REQUEST && camera != null)
             camera.permissionResult(results.length != 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
         else if (request == TelephonyStatusLink.REQUEST) TelephonyStatusLink.start(this);
-        else if (request == SmsLink.REQUEST) SmsLink.start(this);
+        else if (request == SmsLink.REQUEST) {
+            SmsLink.permissionResult(this, results);
+            SmsLink.start(this);
+        }
         else if (request == LocationLink.REQUEST) {
             if (Device.current(this).ios())
                 LocationLink.start(this);
@@ -1583,7 +1586,8 @@ public final class MainActivity extends Activity {
         if (motionLink != null) { motionLink.release(); motionLink = null; }
         LocationLink.stop(this);
         TelephonyStatusLink.stop();
-        SmsLink.stop();
+        // SmsLink keeps running with iOS: BackgroundService holds the process, so a message
+        // that arrives while the app is off-screen is carried over, not missed.
         if (displayManager != null) displayManager.unregisterDisplayListener(displayListener);
         if (Build.VERSION.SDK_INT >= 29) unregisterThermalListener();
         lastDisplayRotationState = -1;

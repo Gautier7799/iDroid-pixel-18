@@ -53,6 +53,35 @@ final class CellStatusMonitor implements TelephonyLink.FrameHandler {
 
     private static CellStatusMonitor instance;
 
+    // The last snapshot the guest was sent, for a report: SIM presence, registration, data.
+    // Never a phone number or an ICCID, as nothing above reads one.
+    private static volatile CellStatusState.Snapshot lastSnapshot = CellStatusState.Snapshot.unavailable();
+
+    /** "present=true inService=true dataAttached=true ..." and nothing that names a subscriber. */
+    static String diagnosticSummary() {
+        CellStatusState.Snapshot s = lastSnapshot;
+        if (s == null) return "cellular: none yet\n";
+        StringBuilder out = new StringBuilder("cellular: ");
+        out.append("present=").append(s.present).append(' ')
+                .append("ready=").append(s.ready).append(' ')
+                .append("dataReady=").append(s.dataReady).append(' ')
+                .append("inService=").append(s.inService).append(' ')
+                .append("emergencyOnly=").append(s.emergencyOnly).append(' ')
+                .append("roaming=").append(s.roaming).append(' ')
+                .append("airplaneMode=").append(s.airplaneMode).append(' ')
+                .append("dataAttached=").append(s.dataAttached).append(' ')
+                .append("cellularDataPossible=").append(s.cellularDataPossible).append(' ')
+                .append("mobileDataEnabled=").append(s.mobileDataEnabled).append(' ')
+                .append("networkType=").append(s.networkType).append(' ')
+                .append("androidNetworkType=").append(s.androidNetworkType).append(' ')
+                .append("overrideNetworkType=").append(s.overrideNetworkType).append(' ')
+                .append("bars=").append(s.bars).append('/').append(s.maxBars).append(' ')
+                .append("dbm=").append(s.dbm).append(' ')
+                .append("mcc=").append(s.mcc).append(" mnc=").append(s.mnc).append(" servingMcc=")
+                .append(s.servingMcc).append(" servingMnc=").append(s.servingMnc);
+        return out.append('\n').toString();
+    }
+
     private final Context app;
     private final Object lock = new Object();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -764,6 +793,7 @@ final class CellStatusMonitor implements TelephonyLink.FrameHandler {
     }
 
     private void publishSnapshot(CellStatusState.Snapshot snap, boolean force) {
+        lastSnapshot = snap;
         try {
             JSONObject simJson = new JSONObject();
             simJson.put("present", snap.present);
