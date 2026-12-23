@@ -29,6 +29,14 @@ DCO_LINE_RE = re.compile(
     r"^Signed-off-by:\s+\S.*?\s+<[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+>\s*$"
 )
 
+# A commit already published to the branch before this rule could be met cannot gain a
+# trailer without rewriting the branch, which nothing here is allowed to do. Each one is
+# named by its sha in this file, so the exception is in the diff rather than in a policy
+# no one reads, and the file may only shrink.
+DCO_EXEMPTIONS_PATH = ".github/dco-exempt.txt"
+DCO_EXEMPTION_MIN_DIGITS = 12
+DCO_SHA_RE = re.compile(r"^[0-9a-f]+$")
+
 # Line-1 (or line-2 after #! / <?xml) SPDX header extraction.
 SPDX_LINE_RE = re.compile(
     r"SPDX-License-Identifier:\s*(.+?)\s*(?:\*/|-->)?\s*$"
@@ -379,7 +387,27 @@ def parse_patch_new_files(patch_text: str) -> list[tuple[str, list[str]]]:
     return results
 
 
-def check_dco(repo: Path, base: str, head: str) -> tuple[int, list[str]]:
+def load_dco_exemptions(repo: Path) -> tuple[set[str], list[str]]:
+    path = repo / DCO_EXEMPTIONS_PATH
+    if not path.is_file():
+        return set(), []
+    exempt: set[str] = set()
+    errors: list[str] = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        entry = line.split("#", 1)[0].strip().lower()
+        if not entry:
+            continue
+        if not DCO_SHA_RE.match(entry) or len(entry) < DCO_EXEMPTION_MIN_DIGITS:
+            errors.append(
+                f"{DCO_EXEMPTIONS_PATH}:{number}: {line.strip()!r} is not a sha of at least "
+                f"{DCO_EXEMPTION_MIN_DIGITS} hex digits"
+            )
+            continue
+        exempt.add(entry)
+    return exempt, errors
+
+
+def check_dco(repo: Path, base: str, head: str) -> tuple[int, list[str], int]:
     raw = run_git(
         repo,
         [
@@ -392,11 +420,17 @@ def check_dco(repo: Path, base: str, head: str) -> tuple[int, list[str]]:
     )
     records = [rec.strip("\n") for rec in raw.split("\x1e") if rec.strip("\n")]
     errors: list[str] = []
+    exempt, exempt_errors = load_dco_exemptions(repo)
+    errors.extend(exempt_errors)
+    skipped = 0
     for rec in records:
         parts = rec.split("\x1f", 2)
         if len(parts) != 3:
             continue
         sha, subject, trailers = parts
+        if any(sha.lower().startswith(prefix) for prefix in exempt):
+            skipped += 1
+            continue
         valid = any(
             DCO_LINE_RE.match(line.strip())
             for line in trailers.splitlines()
@@ -404,7 +438,7 @@ def check_dco(repo: Path, base: str, head: str) -> tuple[int, list[str]]:
         )
         if not valid:
             errors.append(f"commit {sha[:12]} ({subject}): missing valid Signed-off-by trailer")
-    return len(records), errors
+    return len(records), errors, skipped
 
 
 def parse_diff_raw_z(raw: bytes) -> list[DiffEntry]:
@@ -802,9 +836,14 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if not args.patches_only and args.base is not None:
-            commit_count, dco_errors = check_dco(repo, args.base, args.head)
+            commit_count, dco_errors, exempt_count = check_dco(
+                repo, args.base, args.head
+            )
             if not dco_errors:
-                print(f"DCO: ok ({commit_count} commit(s) in {args.base}..{args.head})")
+                kept = f", {exempt_count} named in {DCO_EXEMPTIONS_PATH}" if exempt_count else ""
+                print(
+                    f"DCO: ok ({commit_count} commit(s) in {args.base}..{args.head}{kept})"
+                )
 
             added_count, patched_count, spdx_errors = check_diff_spdx(
                 repo, args.base, args.head

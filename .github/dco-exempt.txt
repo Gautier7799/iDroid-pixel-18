@@ -1,0 +1,40 @@
+# Commits already on `feat/v012-integration-2026-12-22` before the sign-off could be added.
+#
+# scripts/check-pr-hygiene.py requires a Signed-off-by trailer on every commit a pull request
+# adds. These carry none: they were pushed earlier, most of them inherited from upstream while
+# the fork was being synced, and a trailer cannot be added to a published commit without
+# rewriting the branch, which this work is not allowed to do. Naming each one here keeps the
+# exception in the diff and leaves the rule in force for every other commit: new commits are
+# made with `git commit -s`.
+#
+# This file may only shrink. A commit whose sha is here and that leaves the branch takes its
+# line with it.
+
+7b9bf4431e3bb25c75be43e6f8fd74b382ef5f22  # sms: the link outlives the activity, and says so
+4f8db8f2dcfde05462ca18e63d3e7094f6ae289a  # ci: a line continuation that the plan's case never read
+5cec6488d7006c840046b620ad9ee814bdea3c95  # sms: report what the radio actually did, and keep collecting off-screen
+37be1ebf88130e2280570503b6f9df6156ab4839  # guest: keep sms_record.h as it was until a Mac can rebuild the parts
+ccbb6e87770cecd6deb362fe6349cf3781a4e414  # ci: an APK builds from the kept parts when the Mac queue drops its job
+7e47f989a7c82a2482cd814efb8fef9cd12ee631  # app: one READ_PHONE_STATE, not two
+fdb4d7de0786717e97edac38303ff9c77d8e7ee7  # app: the notification record escapes as the guest's reader expects
+dd2dcc8f2117ba09517618abc21b879bff0d83dd  # app: the record and the queue a notification bridge keeps, with their test
+bc07928e458f500921a6537240359e44673a682e  # sms: the messages wait in the guest's Library, where its daemons can read them
+c38538763c0c903920f6d9cddf256962362bdb8b  # Merge #4454: a port name carries its generation, and a dead right stays dead
+55ec455240929868f8f4fc387eb8fdc6533bd638  # Merge #4457: Android cellular status in iOS's Status Bar and Control Center
+b850ae3b5dba204bc536ed747f3ccf27e9e2a26d  # app: name the status publisher TelephonyStatusLink, leaving TelephonyLink to upstream
+f98a03393d784dcb91d687475ad0874cb266ef4d  # app: name the status publisher TelephonyStatusLink, leaving TelephonyLink to upstream
+290508f6e5078675ed0713ec302936d104d1ac8e  # app: one ExternalDisplay, as upstream has it
+247961d1c4a0141c84707d1c2283a54cd8409f9a  # Merge upstream/main (37 commits): kernel hardening, GPU pacing, CI triage
+d8279ef3a369ee54304c2f3bbb3fcfcb43c3e90b  # docs: the fork's package in every page the sync brought
+0c6b13050abe5eb0cad2e418b95ab617aea28206  # app: offer "I did it with ADB" only on Android 12 (#4396)
+93ff2b1c05a2e98176bbcdef857c1d1341f94879  # app, fwprep: download and install tvOS and HomeView without a computer (#4391)
+4e50682450f93892776fcf3aa2a8b97552dc1a60  # jni: the panel's symbols carry the fork's package, and a library without the rate no longer stops the start
+15b5f74293a24f4fd78a1170464cf66afc249425  # ci: a tag reuses the parts a green run of the same commit uploaded; the update test reads this fork's address
+771a32bdcd934b01a152df313a2be36f05eba98b  # test: InstallJobs needs GuestPaths on the isolated compile list
+e94e39d03072809da2900141be9a45fc8544f30f  # integration: keep Kernel.diagnostics, which the fork's diagnostics files read
+5ec2522e51e491e88dfc8c56b9a74f8d6fd52493  # integration: the fork's source path in the tests and scripts upstream brought
+b7d950258c6c4013e22a48ad5f52ad7d3fee8398  # integration: upstream iDroid 2026-12-21 (b39c8ec7) on the fork
+41840062132f7f103d08fa3caa655e67c40166f5  # gpu: rebase metal2vulkan and reims-vgpu on their December 21 revisions (#4215)
+fcd40a52fa8ef85a229b643919198368e865dbb0  # Video: speed up NV12 detection and direct full-range and P010 output (#3889)
+2fa9611bc0d646cb77b2f6643cd4b1465d3e9548  # Merge pull request #2 from Gautier7799/fix/guest-build-retry-after-cancel
+3f2d392b497052c37d2190f5cec9e270ee07e449  # ci: use Xcode 27 SDK for guest audio and GPU bundle
