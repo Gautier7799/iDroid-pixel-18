@@ -472,7 +472,12 @@ jobs:
     timeout-minutes: 5
     outputs:
       key: ${{ steps.key.outputs.key }}
-      hit: ${{ steps.asset.outputs.hit || steps.kept.outputs.cache-hit }}
+      # A cache hit is not the programs: a Mac that made some of them kept a few hundred
+      # kilobytes under the key, and every branch that restored it ran `guest` with no
+      # /usr/local/bin/hello (`ikernel: cannot load ... errno 2`, 2026-12-23). What is there is
+      # what counts, and what is taken from the release is handed to `guest` as an artifact of
+      # its own, so that a stale cache cannot shadow it.
+      hit: ${{ steps.verify.outcome == 'success' }}
     steps:
       - uses: actions/checkout@v7
       # git's own list of those files (path, mode, content), so that a renamed source is
@@ -490,15 +495,17 @@ jobs:
         with:
           path: build/guest
           key: ${{ steps.key.outputs.key }}
-          lookup-only: true
+      - name: What the cache held
+        id: look
+        run: |
+          if [ -s build/guest/hello ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
       # A cache belongs to the branch that wrote it: a pull request's is not the base branch's,
       # and a Mac the pool never gave a runner writes none at all (2026-12-16: three runs, the
       # job cancelled at 15m02s in the queue, runner_name empty). The same programs are kept in
-      # one release, an asset per key, which every branch reads; one taken from there is saved
-      # as the cache here, so that `guest`'s own restore finds it.
+      # one release, an asset per key, which every branch reads.
       - name: The programs from the release
         id: asset
-        if: steps.kept.outputs.cache-hit != 'true'
+        if: steps.look.outputs.ok != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           KEY: ${{ steps.key.outputs.key }}
@@ -509,12 +516,25 @@ jobs:
           mkdir -p build/guest
           tar -xf "$RUNNER_TEMP/$KEY.tar" -C build/guest
           echo "hit=true" >> "$GITHUB_OUTPUT"
+      - name: The programs
+        id: verify
+        run: |
+          ls -l build/guest | head -20
+          test -s build/guest/hello
       - uses: actions/cache/save@v6
-        if: steps.asset.outputs.hit == 'true'
+        if: steps.verify.outcome == 'success'
         continue-on-error: true
         with:
           path: build/guest
           key: ${{ steps.key.outputs.key }}
+      # `guest` takes these, not the cache: the key may hold a Mac's partial build that no
+      # later save can replace, and the artifact is the bytes this job has just checked.
+      - uses: actions/upload-artifact@v7
+        if: steps.verify.outcome == 'success'
+        with:
+          name: guest-programs
+          path: build/guest
+          retention-days: 1
 
   guest-build:
     needs: [plan, guest-kept]
@@ -596,21 +616,20 @@ jobs:
       # saved and read on Linux alike, and only after guest-build passed (its tests on XNU).
       # Kept ones that went between guest-kept's look and this (GitHub drops old caches) leave
       # no artifact to take either, and the download fails: run it again.
-      - uses: actions/cache/restore@v6
-        id: kept
-        with:
-          path: build/guest
-          key: ${{ needs.guest-kept.outputs.key }}
       - uses: actions/download-artifact@v8
-        if: steps.kept.outputs.cache-hit != 'true'
+        if: needs.guest-kept.outputs.hit == 'true'
+        with:
+          name: guest-programs
+          path: build/guest
+      - uses: actions/download-artifact@v8
+        if: needs.guest-kept.outputs.hit != 'true'
         with:
           name: guest
           path: build/guest
-      - uses: actions/cache/save@v6
-        if: steps.kept.outputs.cache-hit != 'true'
-        with:
-          path: build/guest
-          key: ${{ needs.guest-kept.outputs.key }}
+      - name: The guest programs are the ones expected
+        run: |
+          ls -l build/guest | head -20
+          test -s build/guest/hello
       - name: Room for the firmware
         run: |
           # The IPSW (11.4 GB) and the root made of it (22 GB) are there together.
