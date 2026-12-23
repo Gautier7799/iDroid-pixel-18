@@ -935,6 +935,19 @@ func ensureOwnJobs(root string) error {
 // ownJobs puts iDroid's jobs into a cache's LaunchDaemons: the installer always, the DNS
 // stand-in where its binary is (and mDNSResponder then gives up its service). Says whether
 // anything changed.
+// dnsJob is the bridge's job: started with the system, not by its first DNS-SD request, with
+// mDNSResponder's service moved to it.
+func dnsJob() map[string]any {
+	return map[string]any{
+		"Label":            "dev.idroid.dns",
+		"ProgramArguments": []any{"/usr/libexec/idroid-dns"},
+		"UserName":         "mobile",
+		"MachServices":     map[string]any{"com.apple.dnssd.service": true},
+		"RunAtLoad":        true,
+		"KeepAlive":        true,
+	}
+}
+
 func ownJobs(root string, lds map[string]any) bool {
 	want := installerJob()
 	changed := !reflect.DeepEqual(lds[installerJobKey], want)
@@ -947,14 +960,7 @@ func ownJobs(root string, lds map[string]any) bool {
 		// Started with the system, not by its first DNS-SD request: libc's lookups reach
 		// mDNSResponder through its own socket, and resolve only once idroid-dns has published
 		// en0's service with its server (guest/dns/idroid-dns.c).
-		job := map[string]any{
-			"Label":            "dev.idroid.dns",
-			"ProgramArguments": []any{"/usr/libexec/idroid-dns"},
-			"UserName":         "mobile",
-			"MachServices":     map[string]any{service: true},
-			"RunAtLoad":        true,
-			"KeepAlive":        true,
-		}
+		job := dnsJob()
 		changed = changed || services[service] != nil || !reflect.DeepEqual(lds[dnsJobKey], job)
 		delete(services, service)
 		lds[dnsJobKey] = job

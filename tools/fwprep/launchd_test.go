@@ -156,6 +156,21 @@ func TestDNSJob(t *testing.T) {
 		if installed && (job["RunAtLoad"] != true || job["KeepAlive"] != true) {
 			t.Fatalf("bridge does not start with the system: %#v", job)
 		}
+		if installed {
+			// The definition the job had while it was written out in ownJobs: a change to it is
+			// a change to what a root already carries, and dnsJob is where that change is made.
+			want := map[string]any{
+				"Label":            "dev.idroid.dns",
+				"ProgramArguments": []any{"/usr/libexec/idroid-dns"},
+				"UserName":         "mobile",
+				"MachServices":     map[string]any{service: true},
+				"RunAtLoad":        true,
+				"KeepAlive":        true,
+			}
+			if !reflect.DeepEqual(job, want) {
+				t.Fatalf("DNS job = %#v, want %#v", job, want)
+			}
+		}
 	}
 }
 
