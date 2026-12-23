@@ -1,3 +1,4 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Every native method has its JNI symbol, under the package the class is in.
 
 A library loads whether or not it holds a symbol, so a package rename or a method added on one

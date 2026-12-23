@@ -190,6 +190,28 @@ class PrHygieneTest(unittest.TestCase):
         self.git("commit", "--amend", "-s", "--no-edit")
         self.assert_ok("--base", self.base, "--head", "HEAD")
 
+    def test_dco_exemptions_pass_and_are_counted(self):
+        self.write("kernel/a.cpp", "// SPDX-License-Identifier: GPL-3.0-or-later\nint a;\n")
+        unsigned = self.commit("published before the rule", signoff=False)
+        self.write(".github/dco-exempt.txt", f"# the one above\n{unsigned}\n")
+        self.commit("name the exception", signoff=True)
+        out = self.assert_ok("--base", self.base, "--head", "HEAD")
+        self.assertIn("1 named in .github/dco-exempt.txt", out)
+
+    def test_dco_exemption_does_not_cover_another_commit(self):
+        self.write("kernel/a.cpp", "// SPDX-License-Identifier: GPL-3.0-or-later\nint a;\n")
+        exempt = self.commit("published before the rule", signoff=False)
+        self.write(".github/dco-exempt.txt", f"{exempt}\n")
+        self.commit("name the exception", signoff=True)
+        self.write("kernel/b.cpp", "// SPDX-License-Identifier: GPL-3.0-or-later\nint b;\n")
+        later = self.commit("unsigned after the rule", signoff=False)
+        self.assert_fails("--base", self.base, contains=later[:12])
+
+    def test_dco_exemption_rejects_short_or_non_sha_entries(self):
+        self.write(".github/dco-exempt.txt", "# a prefix this short would cover many commits\n7b9bf4\n")
+        self.commit("too short", signoff=True)
+        self.assert_fails("--base", self.base, contains="not a sha of at least 12 hex digits")
+
     def test_github_pr_synthetic_merge_head_pattern(self):
         # Simulate main advancing after PR branched, and GitHub creating an unsigned merge commit.
         self.git("checkout", "-q", "-b", "pr-branch", self.base)
