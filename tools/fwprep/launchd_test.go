@@ -4683,6 +4683,30 @@ func TestDnsJobMatchesTheJobItReplaced(t *testing.T) {
 	if services["com.apple.mDNSResponder"] != true || mdns["RunAtLoad"] != true {
 		t.Errorf("mDNSResponder = %#v, want its own service and RunAtLoad", mdns)
 	}
+
+	// Without the binary the job goes and mDNSResponder serves dnssd again, as it did before
+	// idroid-dns existed: a root whose app has not put the daemon there still resolves.
+	if err := os.Remove(filepath.Join(root, "usr/libexec/idroid-dns")); err != nil {
+		t.Fatal(err)
+	}
+	if err := ensureOwnJobs(root); err != nil {
+		t.Fatal(err)
+	}
+	jobs, ok = binaryLaunchdJobs(cache)
+	if !ok {
+		t.Fatal("launchd.plist is not readable after the binary went")
+	}
+	if got := jobs[dnsJobKey]; got != nil {
+		t.Errorf("DNS job = %#v without its binary", got)
+	}
+	mdns, _ = jobs[mdnsKey].(map[string]any)
+	services, _ = mdns["MachServices"].(map[string]any)
+	if services["com.apple.dnssd.service"] != true {
+		t.Errorf("mDNSResponder = %#v, want the dnssd service back", mdns)
+	}
+	if services["com.apple.mDNSResponder"] != true || mdns["RunAtLoad"] != true {
+		t.Errorf("mDNSResponder = %#v, want its own service and RunAtLoad kept", mdns)
+	}
 }
 
 // Pruning removes exactly the disabled labels' jobs: no daemon outside the list loses its
