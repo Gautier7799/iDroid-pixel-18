@@ -170,8 +170,11 @@ func TestDNSJob(t *testing.T) {
 // v27 kept com.apple.fileindexerd, which crash-loops on ENODEV during boot.
 // v29 still removed corespeechd and disabled its Mach services. v30 still disabled gamepolicyd.
 // v36 disabled the DeviceConfiguration services. v37 disabled sirittsd (#3461).
+// v39 was the cellular daemon's here and imagent's upstream: the same number named two
+// different prunes, so a root stamped by either tree skipped the other's. Its rules differ
+// from this tree's (the stamp now carries a digest of them), so it must re-prune.
 func TestJobRepruneOldRoot(t *testing.T) {
-	for _, stamp := range []string{"p1-2-v3\n", "p1-2-v7\n", "p1-2-v10\n", "p1-2-v11\n", "p1-2-v12\n", "p1-2-v13\n", "p1-2-v14\n", "p1-2-v15\n", "p1-2-v16\n", "p1-2-v17\n", "p1-2-v18\n", "p1-2-v19\n", "p1-2-v20\n", "p1-2-v21\n", "p1-2-v22\n", "p1-2-v23\n", "p1-2-v24\n", "p1-2-v25\n", "p1-2-v26\n", "p1-2-v27\n", "p1-2-v29\n", "p1-2-v30\n", "p1-2-v36\n", "p1-2-v36-noapp\n", "p1-2-v37\n", "p1-2-v38\n", ""} {
+	for _, stamp := range []string{"p1-2-v3\n", "p1-2-v7\n", "p1-2-v10\n", "p1-2-v11\n", "p1-2-v12\n", "p1-2-v13\n", "p1-2-v14\n", "p1-2-v15\n", "p1-2-v16\n", "p1-2-v17\n", "p1-2-v18\n", "p1-2-v19\n", "p1-2-v20\n", "p1-2-v21\n", "p1-2-v22\n", "p1-2-v23\n", "p1-2-v24\n", "p1-2-v25\n", "p1-2-v26\n", "p1-2-v27\n", "p1-2-v29\n", "p1-2-v30\n", "p1-2-v36\n", "p1-2-v36-noapp\n", "p1-2-v37\n", "p1-2-v38\n", "p1-2-v39\n", ""} {
 		name := strings.TrimSpace(stamp)
 		if name == "" {
 			name = "unstamped"
@@ -4393,8 +4396,8 @@ func TestAppCryptexJobsPrunedWhenAbsentAndRestoredWhenPresent(t *testing.T) {
 	if pushJob["LaunchEvents"] != nil {
 		t.Errorf("restored webpushd kept LaunchEvents: %#v", pushJob)
 	}
-	if got, err := os.ReadFile(filepath.Join(xpc, ".launchd.pruned")); err != nil || string(got) != launchdPruneVersion {
-		t.Fatalf("stamp with App cryptex = %q (%v), want %q", got, err, launchdPruneVersion)
+	if got, err := os.ReadFile(filepath.Join(xpc, ".launchd.pruned")); err != nil || string(got) != launchdPruneStamp(root) {
+		t.Fatalf("stamp with App cryptex = %q (%v), want %q", got, err, launchdPruneStamp(root))
 	}
 
 	// Removing the App cryptex again prunes them again cleanly.
@@ -4447,5 +4450,208 @@ func TestPruneSpaceAttributiondClearsDeviceTreeLimit(t *testing.T) {
 func TestMacKeepsSuhelperd(t *testing.T) {
 	if macDisabledDaemons["com.apple.suhelperd"] {
 		t.Fatal("com.apple.suhelperd must not be disabled: softwareupdated downloads through it")
+	}
+}
+
+// A stamp names the rules that made it. v39 was the cellular daemon's here and imagent's
+// upstream: one number, two prunes, and a root stamped by either tree skipped the other's.
+// The digest makes a tree that changed the rules re-prune a root another tree stamped.
+func TestPruneStampContentSensitive(t *testing.T) {
+	root := t.TempDir()
+	first := launchdPruneStamp(root)
+	if again := launchdPruneStamp(root); again != first {
+		t.Fatalf("stamp is not stable: %q then %q", first, again)
+	}
+	if !strings.HasPrefix(first, "p1-2-v40") || !strings.Contains(first, "+") {
+		t.Fatalf("stamp %q does not name its version and its digest", first)
+	}
+	digest := pruneContentDigest()
+	if !strings.Contains(first, "+"+digest+"\n") {
+		t.Fatalf("stamp %q does not carry the rules' digest %q", first, digest)
+	}
+	// A change of the rules themselves, which no version bump of this tree would accompany.
+	launchdDisabledLabels = append(launchdDisabledLabels, "com.example.anotherdaemon")
+	defer func() { launchdDisabledLabels = launchdDisabledLabels[:len(launchdDisabledLabels)-1] }()
+	if got := pruneContentDigest(); got == digest {
+		t.Fatalf("digest %q did not change with the rules", got)
+	}
+	if got := launchdPruneStamp(root); got == first {
+		t.Fatalf("stamp %q did not change with the rules", got)
+	}
+}
+
+// ownJobsStamp must see a job definition that changed in this tree, not only a rebuilt
+// binary: the file's size, mtime and inode stay the same across a merge.
+func TestOwnJobsStampContentSensitive(t *testing.T) {
+	st, err := os.Stat(os.Args[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	stamp := ownJobsStamp(root, st)
+	if !strings.HasPrefix(stamp, "own-v3+"+ownJobsDigestOf()+" ") {
+		t.Fatalf("stamp %q does not carry the jobs' digest", stamp)
+	}
+	if again := ownJobsStamp(root, st); again != stamp {
+		t.Fatalf("stamp is not stable: %q then %q", stamp, again)
+	}
+	one := ownJobsDigest(telephonyJob())
+	if two := ownJobsDigest(telephonyJob(), dnsJob()); two == one {
+		t.Fatalf("digest %q ignores a job", two)
+	}
+	changed := telephonyJob()
+	changed["ProcessType"] = "Background"
+	if got := ownJobsDigest(changed); got == one {
+		t.Fatalf("digest %q ignores a changed job", got)
+	}
+}
+
+// The two daemons that v39's number conflated, in one root: the telephony daemon stays
+// registered, imagent comes back on demand with the SMS setting, and nothing else moves.
+func TestTelephonydAndImagentTogether(t *testing.T) {
+	root := t.TempDir()
+	xpc := filepath.Join(root, "System/Library/xpc")
+	db := filepath.Join(root, "private/var/db/com.apple.xpc.launchd")
+	for _, d := range []string{xpc, db, filepath.Join(root, "usr/libexec")} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(root, "usr/libexec/idroid-telephonyd"), []byte("x"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	const imagentKey = "/System/Library/LaunchDaemons/com.apple.imagent.plist"
+	const chronodKey = "/System/Library/LaunchDaemons/com.apple.chronod.plist"
+	firmware := map[string]any{
+		"LaunchDaemons": map[string]any{
+			imagentKey: map[string]any{
+				"Label":        "com.apple.imagent",
+				"MachServices": map[string]any{"com.apple.imagent": true},
+				"RunAtLoad":    true,
+				"KeepAlive":    true,
+				"LaunchEvents": map[string]any{
+					"com.apple.xpc.activity": map[string]any{"example.imagent": map[string]any{}},
+				},
+			},
+			chronodKey: map[string]any{
+				"Label": "com.apple.chronod", "RunAtLoad": true,
+				"MachServices": map[string]any{"com.apple.chronoservices": true},
+			},
+		},
+		"AppExtensions": map[string]any{},
+	}
+	cache := filepath.Join(xpc, "launchd.plist")
+	if err := writePlist(cache+".orig", firmware); err != nil {
+		t.Fatal(err)
+	}
+	if err := writePlist(cache, firmware); err != nil {
+		t.Fatal(err)
+	}
+	// A root the previous rules pruned: imagent disabled with the account services.
+	disabledPath := filepath.Join(db, "disabled.plist")
+	if err := writePlist(disabledPath, map[string]any{"com.apple.imagent": true, "com.apple.fairplayd.H2": true}); err != nil {
+		t.Fatal(err)
+	}
+	jobs := func() map[string]any {
+		t.Helper()
+		raw, err := os.ReadFile(cache)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if _, err := plist.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc["LaunchDaemons"].(map[string]any)
+	}
+	disabled := func() map[string]any {
+		t.Helper()
+		raw, err := os.ReadFile(disabledPath)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var doc map[string]any
+		if _, err := plist.Unmarshal(raw, &doc); err != nil {
+			t.Fatal(err)
+		}
+		return doc
+	}
+
+	if err := jobCmd([]string{"-root", root, "-sms"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := jobs()[telephonyJobKey]; !reflect.DeepEqual(got, telephonyJob()) {
+		t.Errorf("telephonyd job = %#v, want %#v", got, telephonyJob())
+	}
+	if got := jobs()["/System/Library/LaunchDaemons/dev.idroid.cellular.plist"]; got != nil {
+		t.Errorf("cellular job = %#v: this tree ships no idroid-cellular", got)
+	}
+	want := map[string]any{"Label": "com.apple.imagent", "MachServices": map[string]any{"com.apple.imagent": true}}
+	if got := jobs()[imagentKey]; !reflect.DeepEqual(got, want) {
+		t.Errorf("imagent job = %#v, want its Mach services on demand", got)
+	}
+	if got := disabled()["com.apple.imagent"]; got != nil {
+		t.Errorf("imagent still disabled with the SMS setting on: %#v", got)
+	}
+	if got := disabled()["com.apple.fairplayd.H2"]; got != true {
+		t.Errorf("fairplayd.H2 no longer disabled: %#v", got)
+	}
+	if raw, err := os.ReadFile(filepath.Join(xpc, ".launchd.pruned")); err != nil || string(raw) != launchdPruneStamp(root) {
+		t.Errorf("stamp = %q, %v, want %q", raw, err, launchdPruneStamp(root))
+	}
+
+	// The setting off puts imagent back with the daemons it belongs to.
+	if err := jobCmd([]string{"-root", root}); err != nil {
+		t.Fatal(err)
+	}
+	if got := jobs()[imagentKey]; got != nil {
+		t.Errorf("imagent job = %#v, want it gone with the SMS setting off", got)
+	}
+	if got := jobs()[telephonyJobKey]; !reflect.DeepEqual(got, telephonyJob()) {
+		t.Errorf("telephonyd job = %#v after the setting went off", got)
+	}
+}
+
+// Pruning removes exactly the disabled labels' jobs: no daemon outside the list loses its
+// Mach services, and the daemons whose absence breaks a boot are not on it.
+func TestNoOtherDaemonDisabled(t *testing.T) {
+	disabled := map[string]bool{}
+	for _, label := range disabledLabels(false) {
+		if disabled[label] {
+			t.Errorf("%s is disabled twice", label)
+		}
+		disabled[label] = true
+	}
+	for _, kept := range []map[string]bool{launchdCoreKeepLabels, launchdEagerLabels} {
+		for label := range kept {
+			if disabled[label] {
+				t.Errorf("%s is both kept and disabled", label)
+			}
+		}
+	}
+	for _, label := range []string{
+		"com.apple.bluetoothd", "com.apple.wifid", "com.apple.WirelessRadioManager",
+		"com.apple.PerfPowerServices", "com.apple.seld", "com.apple.aonsensed",
+		"com.apple.mobileactivationd", "com.apple.manageddeviced", "com.apple.sleepd",
+		"com.apple.backboardd", "com.apple.runningboardd", "com.apple.tccd",
+	} {
+		if disabled[label] {
+			t.Errorf("%s is disabled: its clients retry-loop on it or the Home Screen needs it", label)
+		}
+	}
+	const kept = "/System/Library/LaunchDaemons/com.example.kept.plist"
+	const gone = "/System/Library/LaunchDaemons/com.apple.fairplayd.H2.plist"
+	doc := map[string]any{"LaunchDaemons": map[string]any{
+		kept: map[string]any{"Label": "com.example.kept", "MachServices": map[string]any{"com.example.kept": true}, "KeepAlive": true},
+		gone: map[string]any{"Label": "com.apple.fairplayd.H2", "MachServices": map[string]any{"com.apple.fairplayd.versioned": true}},
+	}}
+	pruneLaunchdDocWith(doc, false, true, false)
+	jobs := doc["LaunchDaemons"].(map[string]any)
+	if jobs[gone] != nil {
+		t.Error("a disabled daemon kept its job")
+	}
+	want := map[string]any{"Label": "com.example.kept", "MachServices": map[string]any{"com.example.kept": true}}
+	if got := jobs[kept]; !reflect.DeepEqual(got, want) {
+		t.Errorf("kept job = %#v, want its Mach services on demand", got)
 	}
 }
