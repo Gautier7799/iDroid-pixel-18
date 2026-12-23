@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"syscall"
 	"testing"
@@ -273,7 +274,7 @@ func repruneRoot(t *testing.T, stamp string, fresh, brokenApp bool) {
 		"com.apple.cloudd", "com.apple.apsd", "com.apple.appleaccountd",
 		"com.apple.appleidsetupd", "com.apple.akd", "com.apple.cdpd",
 		"com.apple.followupd", "com.apple.adid", "com.apple.ctkd",
-		"com.apple.identityservicesd", "com.apple.syncdefaultsd",
+		"com.apple.identityservicesd", "com.apple.imagent", "com.apple.syncdefaultsd",
 		"com.apple.findmy.findmylocated", "com.apple.icloud.findmydeviced",
 		"com.apple.icloud.searchpartyd",
 		"com.apple.financed", "com.apple.ScreenTimeAgent", "com.apple.dmd", "com.apple.homed",
@@ -4506,9 +4507,10 @@ func TestOwnJobsStampContentSensitive(t *testing.T) {
 	}
 }
 
-// The two daemons that v39's number conflated, in one root: the telephony daemon stays
-// registered, imagent comes back on demand with the SMS setting, and nothing else moves.
-func TestTelephonydAndImagentTogether(t *testing.T) {
+// imagent is one of the account services, as upstream #4540 made it: kept on an iPhone, where
+// iOS starts it on demand for com.apple.hsa-authentication-server, and disabled on a watch with
+// the rest of them. The telephony daemon is separate and stays registered either way.
+func TestImagentIsAnAccountService(t *testing.T) {
 	root := t.TempDir()
 	xpc := filepath.Join(root, "System/Library/xpc")
 	db := filepath.Join(root, "private/var/db/com.apple.xpc.launchd")
@@ -4577,8 +4579,24 @@ func TestTelephonydAndImagentTogether(t *testing.T) {
 		return doc
 	}
 
-	if err := jobCmd([]string{"-root", root, "-sms"}); err != nil {
+	if err := jobCmd([]string{"-root", root}); err != nil {
 		t.Fatal(err)
+	}
+	want := map[string]any{"Label": "com.apple.imagent", "MachServices": map[string]any{"com.apple.imagent": true}}
+	if got := jobs()[imagentKey]; !reflect.DeepEqual(got, want) {
+		t.Errorf("imagent job = %#v, want its Mach services on demand", got)
+	}
+	if got := disabled()["com.apple.imagent"]; got != nil {
+		t.Errorf("imagent still disabled on an iPhone: %#v", got)
+	}
+	if got := jobs()[chronodKey]; got == nil {
+		t.Error("chronod job is gone: no rule of ours names it")
+	}
+	if got := disabled()["com.apple.chronod"]; got != nil {
+		t.Errorf("chronod = %#v: no rule of ours disables it", got)
+	}
+	if got := disabled()["com.apple.fairplayd.H2"]; got != true {
+		t.Errorf("fairplayd.H2 no longer disabled: %#v", got)
 	}
 	if got := jobs()[telephonyJobKey]; !reflect.DeepEqual(got, telephonyJob()) {
 		t.Errorf("telephonyd job = %#v, want %#v", got, telephonyJob())
@@ -4586,44 +4604,16 @@ func TestTelephonydAndImagentTogether(t *testing.T) {
 	if got := jobs()["/System/Library/LaunchDaemons/dev.idroid.cellular.plist"]; got != nil {
 		t.Errorf("cellular job = %#v: this tree ships no idroid-cellular", got)
 	}
-	want := map[string]any{"Label": "com.apple.imagent", "MachServices": map[string]any{"com.apple.imagent": true}}
-	if got := jobs()[imagentKey]; !reflect.DeepEqual(got, want) {
-		t.Errorf("imagent job = %#v, want its Mach services on demand", got)
-	}
-	if got := disabled()["com.apple.imagent"]; got != nil {
-		t.Errorf("imagent still disabled with the SMS setting on: %#v", got)
-	}
-	if got := disabled()["com.apple.fairplayd.H2"]; got != true {
-		t.Errorf("fairplayd.H2 no longer disabled: %#v", got)
-	}
 	if raw, err := os.ReadFile(filepath.Join(xpc, ".launchd.pruned")); err != nil || string(raw) != launchdPruneStamp(root) {
 		t.Errorf("stamp = %q, %v, want %q", raw, err, launchdPruneStamp(root))
 	}
 
-	// The setting off puts imagent back with the daemons it belongs to.
-	if err := jobCmd([]string{"-root", root}); err != nil {
-		t.Fatal(err)
+	// A watch keeps it with the other account services: it is not one of the watch's own.
+	if got := disabledLabels(true); !slices.Contains(got, "com.apple.imagent") {
+		t.Errorf("a watch no longer disables imagent: %d labels", len(got))
 	}
-	if got := jobs()[imagentKey]; got != nil {
-		t.Errorf("imagent job = %#v, want it gone with the SMS setting off", got)
-	}
-	if got := jobs()[telephonyJobKey]; !reflect.DeepEqual(got, telephonyJob()) {
-		t.Errorf("telephonyd job = %#v after the setting went off", got)
-	}
-	if got := disabled()["com.apple.imagent"]; got != true {
-		t.Errorf("imagent = %#v with the SMS setting off, want it disabled again", got)
-	}
-
-	// The root is stamped by now: the setting coming back on must still bring imagent, though
-	// the pruning the stamp covers is not repeated.
-	if err := jobCmd([]string{"-root", root, "-sms"}); err != nil {
-		t.Fatal(err)
-	}
-	if got := jobs()[imagentKey]; !reflect.DeepEqual(got, want) {
-		t.Errorf("imagent job = %#v after the setting came back on", got)
-	}
-	if got := disabled()["com.apple.imagent"]; got != nil {
-		t.Errorf("imagent still disabled after the setting came back on: %#v", got)
+	if got := disabledLabels(false); slices.Contains(got, "com.apple.imagent") {
+		t.Error("an iPhone disables imagent: it is an account service there")
 	}
 }
 

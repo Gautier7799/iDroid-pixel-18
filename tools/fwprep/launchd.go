@@ -183,7 +183,6 @@ var launchdDisabledLabels = []string{
 	"com.apple.voicemail.vmd",
 	"com.apple.safetyalertsd",
 	"com.apple.sosd",
-	"com.apple.imagent",
 	"com.apple.communicationtrustd",
 	"com.apple.transparencyd",
 	"com.apple.StatusKitAgent",
@@ -271,6 +270,7 @@ var accountServiceLabels = []string{
 	"com.apple.adid",
 	"com.apple.ctkd",
 	"com.apple.identityservicesd",
+	"com.apple.imagent",
 	"com.apple.syncdefaultsd",
 	"com.apple.findmy.findmylocated",
 	"com.apple.icloud.findmydeviced",
@@ -376,6 +376,11 @@ var accountServiceLabels = []string{
 //	com.apple.deviceaccessd: Settings keeps a DeviceAccess session open on every page. With
 //	no such service the session is invalidated at once and Settings opens it again without
 //	a pause, some 60 times a second on its main thread, in the background too.
+//	com.apple.imagent: it serves com.apple.hsa-authentication-server, which Settings looks
+//	up as it signs in to an Apple Account, for the two-factor step; with the job disabled
+//	the lookup fails (#1627). iOS asks for one of its services soon after a boot, so it runs
+//	from then on, about 30 MB of its own (upstream #4540). The SMS bridge does not depend on
+//	it: Messages' store is a guest file, not this job.
 //	com.apple.passd: Wallet's library of passes. Safari asks it before it opens a .pkpass and
 //	refuses the download without it. Tickets and other passes without payment need none of
 //	the Secure Element's services, which stay disabled.
@@ -1077,7 +1082,6 @@ func jobCmd(args []string) (result error) {
 	fl := flag.NewFlagSet("job", flag.ExitOnError)
 	root := fl.String("root", "", "the root")
 	carPlay := fl.Bool("carplay", false, "restore the iPhone's CarPlay services on demand")
-	sms := fl.Bool("sms", false, "keep imagent running on demand for the SMS bridge's setting")
 	packages := fl.Bool("packages", false, "register the launch daemons of the rootless bootstrap's packages")
 	islandFill := fl.String("island-fill", "", "yes or no: draw the idle Dynamic Island pill in SpringBoard; empty: leave it")
 	fl.Parse(args)
@@ -1182,12 +1186,6 @@ func jobCmd(args []string) (result error) {
 	if display {
 		restored["com.apple.carkitd"] = true
 		restored["com.apple.caraccessoryd"] = true
-	}
-	// The SMS bridge's setting: Messages needs imagent for its store and its service lookups,
-	// and it is otherwise disabled with the rest of the account and messaging services. The
-	// job comes back on demand from the firmware's own .orig, as CarPlay's do.
-	if *sms && !isWatch(*root) && !isTV(*root) {
-		restored["com.apple.imagent"] = true
 	}
 	if len(restored) == 0 {
 		if err := syncRestoredJobs(*root, nil); err != nil {
