@@ -146,7 +146,8 @@ jobs:
               app/src/dev/gautier7799/pixdroid/BluetoothInquiry.java|app/src/dev/gautier7799/pixdroid/BluetoothDiscovery.java|\
               app/src/dev/gautier7799/pixdroid/CarPlay.java|app/src/dev/gautier7799/pixdroid/CarPlayRoute.java|\
               app/src/dev/gautier7799/pixdroid/Gpu.java|app/src/dev/gautier7799/pixdroid/NetworkLink.java|app/src/dev/gautier7799/pixdroid/PanelView.java|\
-              app/src/dev/gautier7799/pixdroid/WifiLink.java|fw/isa_census.py|gpu/host/*|guest/dns/idroid-dns.c|kernel/*|\              tests/host/queuewaiterstest.cpp|tests/host/surfacewritestest.cpp)
+              app/src/dev/gautier7799/pixdroid/WifiLink.java|fw/isa_census.py|gpu/host/*|guest/dns/idroid-dns.c|kernel/*|\
+              tests/host/queuewaiterstest.cpp|tests/host/surfacewritestest.cpp)
                 host_py=true ;;
             esac
             case "$f" in
