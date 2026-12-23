@@ -97,7 +97,47 @@ public final class SmsRecordTest {
         }
     }
 
+    /** The parts a long message is sent in, and the SIM it went out on. */
+    private static void parts() {
+        SmsRecord record = new SmsRecord();
+        record.direction = "out";
+        record.address = "12345";
+        record.body = "a long message";
+        record.parts = 3;
+        record.answered = 0b011;
+        record.delivered = 0b001;
+        record.subscription = 2;
+        SmsRecord read = SmsRecord.decode(record.encode());
+        check(read.parts == 3, "parts: " + read.parts);
+        check(read.answered == 0b011, "answered: " + read.answered);
+        check(read.delivered == 0b001, "delivered: " + read.delivered);
+        check(read.subscription == 2, "subscription: " + read.subscription);
+        SmsRecord none = SmsRecord.decode(new SmsRecord().encode());
+        check(none.parts == 1, "one part by default");
+        check(none.answered == 0 && none.delivered == 0, "nothing answered by default");
+        check(none.subscription == -1, "no subscription by default");
+        // A record written by an older build has none of these fields and must still read.
+        SmsRecord older = SmsRecord.decode("v1\ndir=out\naddr=1\nbody=x\nstate=pending\n");
+        check(older != null && older.parts == 1 && older.subscription == -1, "an older record reads");
+    }
+
+    /** The frame types, as guest/telephony/protocol.h numbers them: the two ends cannot drift. */
+    private static void frameTypes() {
+        check(SmsRecord.SEND == 0x0201, "SEND is 0x0201");
+        check(SmsRecord.RESULT == 0x0202, "RESULT is 0x0202");
+        check(SmsRecord.INCOMING == 0x0203, "INCOMING is 0x0203");
+        check(SmsRecord.ACK == 0x0204, "ACK is 0x0204");
+        check(SmsRecord.SYNC == 0x0205, "SYNC is 0x0205");
+        check(SmsRecord.SYNC_RESULT == 0x0206, "SYNC_RESULT is 0x0206");
+        for (int type : new int[] {SmsRecord.SEND, SmsRecord.RESULT, SmsRecord.INCOMING,
+                SmsRecord.ACK, SmsRecord.SYNC, SmsRecord.SYNC_RESULT}) {
+            check((type & 0xFF00) == 0x0200, "every SMS type is in the SMS domain");
+        }
+    }
+
     public static void main(String[] args) {
+        frameTypes();
+        parts();
         roundTrip();
         bodies();
         foreign();

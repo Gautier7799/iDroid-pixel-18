@@ -14,6 +14,15 @@ import java.util.Map;
  * this app until the guest's daemon reads and removes it.
  */
 final class SmsRecord {
+    // The SMS domain of telephony.sock (IDTL 0x02xx): one record is one frame's payload, in the
+    // same text the files use, so a frame and a file cannot disagree about what a message is.
+    static final int SEND = 0x0201;         // guest -> host: send this
+    static final int RESULT = 0x0202;       // host -> guest: one part's answer
+    static final int INCOMING = 0x0203;     // host -> guest: the phone received this
+    static final int ACK = 0x0204;          // either way: queued by the host, or handed to iOS
+    static final int SYNC = 0x0205;         // guest -> host: hand me what I missed
+    static final int SYNC_RESULT = 0x0206;  // host -> guest: the spool, one frame per message
+
     static final String NAME = "sms-v1";
     static final String VERSION = "v1";
 
@@ -31,6 +40,12 @@ final class SmsRecord {
     String state = "received";
     String uuid = "";            // the guest's name for a request; "in-<id>" for a message received
     String reason = "";          // why a send failed, in the radio's words: no number, no body
+    // A long message is sent as parts, and the radio answers for each of them: these three
+    // carry what it said so far, so a restart does not lose a part's report (SmsState.Parts).
+    int parts = 1;
+    int answered;                // bit i: the radio reported part i
+    int delivered;               // bit i: part i reached the handset
+    int subscription = -1;       // the SIM the message went out on, -1 when it has no say
 
     String encode() {
         Map<String, String> fields = new LinkedHashMap<>();
@@ -42,6 +57,10 @@ final class SmsRecord {
         fields.put("state", state);
         fields.put("uuid", uuid);
         fields.put("reason", reason);
+        fields.put("parts", Integer.toString(parts));
+        fields.put("answered", Integer.toString(answered));
+        fields.put("delivered", Integer.toString(delivered));
+        fields.put("sub", Integer.toString(subscription + 1));  // 0 is "no subscription"
         StringBuilder out = new StringBuilder(VERSION).append('\n');
         for (Map.Entry<String, String> field : fields.entrySet())
             out.append(field.getKey()).append('=').append(escape(field.getValue())).append('\n');
@@ -70,6 +89,10 @@ final class SmsRecord {
         record.state = value(fields, "state", "received");
         record.uuid = value(fields, "uuid", "");
         record.reason = value(fields, "reason", "");
+        record.parts = (int) number(fields, "parts", 1);
+        record.answered = (int) number(fields, "answered", 0);
+        record.delivered = (int) number(fields, "delivered", 0);
+        record.subscription = (int) number(fields, "sub", 0) - 1;  // -1 is written as 0
         return record;
     }
 

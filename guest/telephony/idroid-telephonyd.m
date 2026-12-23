@@ -84,6 +84,9 @@ static void dispatch_host_frame(uint16_t type, uint16_t flags, const uint8_t *pa
     case IDTL_DOMAIN_STATUS:
       idroid_ct_xpc_handle_frame(type, flags, payload, length);
       break;
+    case IDTL_DOMAIN_SMS:
+      idroid_ct_sms_handle_frame(type, flags, payload, length);
+      break;
     default:
       NSLog(@"idroid-telephonyd: ignoring unknown frame type=0x%04x len=%u", type, length);
       break;
@@ -117,8 +120,10 @@ static void *host_bridge_thread(void *arg) {
       // Announce capabilities and request full host snapshot on every (re)connect.
       idroid_telephony_send_json(
           IDTL_MSG_HELLO,
-          "{\"version\":1,\"capabilities\":[\"status\"]}");
+          "{\"version\":1,\"capabilities\":[\"status\",\"sms\"]}");
       idroid_telephony_send_json(IDTL_MSG_REQUEST_SNAPSHOT, "{}");
+      // What arrived while the link was down: the host answers with its spool, one frame each.
+      idroid_telephony_send_json(IDTL_MSG_SMS_SYNC, "{}");
 
       for (;;) {
         struct idtl_header hdr;
@@ -156,9 +161,13 @@ static void *host_bridge_thread(void *arg) {
 }
 
 int main(int argc, char **argv) {
-  (void)argc;
-  (void)argv;
   signal(SIGPIPE, SIG_IGN);
+  // What this iOS offers for SMS, printed and done: the evidence a device run has to give
+  // before the delivery path can be written against the real selectors.
+  if (argc > 1 && strcmp(argv[1], "-sms-probe") == 0) {
+    idroid_ct_sms_probe();
+    return 0;
+  }
 
   @autoreleasepool {
     NSLog(@"idroid-telephonyd: starting CoreTelephony cellular status daemon");
@@ -169,7 +178,10 @@ int main(int argc, char **argv) {
     // 2. Start com.apple.commcenter.xpc raw XPC status listener for Control Center.
     idroid_ct_status_xpc_init();
 
-    // 3. Connect to Android's TelephonyLink over /dev/idroid-telephony.
+    // 3. The SMS spool, under the guest's Library, beside the app's own view of it.
+    idroid_ct_sms_init();
+
+    // 4. Connect to Android's TelephonyLink over /dev/idroid-telephony.
     pthread_t tid;
     if (pthread_create(&tid, NULL, host_bridge_thread, NULL) != 0) {
       NSLog(@"idroid-telephonyd: failed to start host bridge thread");

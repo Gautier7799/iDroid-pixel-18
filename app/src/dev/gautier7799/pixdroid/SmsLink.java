@@ -20,6 +20,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.provider.Telephony;
 import android.telephony.SmsManager;
+import android.telephony.SubscriptionManager;
 import android.util.Log;
 
 import java.io.File;
@@ -29,6 +30,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.Executors;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 
@@ -57,7 +59,9 @@ final class SmsLink {
     private static final String SENT_ACTION = "dev.gautier7799.pixdroid.action.SMS_SENT";
     private static final String DELIVERED_ACTION = "dev.gautier7799.pixdroid.action.SMS_DELIVERED";
     private static final String EXTRA_NAME = "name";
+    private static final String EXTRA_PART = "part";
     private static final String TAKEN = ".taken";
+    private static final String TEMP = ".tmp";
 
     private static Context context;
     private static ContentObserver observer;
@@ -65,6 +69,7 @@ final class SmsLink {
     private static BroadcastReceiver results;
     private static BroadcastReceiver arrivals;
     private static boolean running;
+    private static boolean attached;
 
     private SmsLink() {}
 
@@ -455,5 +460,101 @@ final class SmsLink {
             lines.add(name + ": " + (files == null ? 0 : files.length));
         }
         return lines;
+    }
+
+    // --- the guest's side: the SMS domain of telephony.sock (IDTL 0x02xx) ---
+
+    /**
+     * The guest's half of the bridge, registered once. A request it sends becomes a request file,
+     * so the poll sends it and a request that arrives while the radio is busy is not lost; a
+     * message it acknowledges is removed from {@code sms-in/}.
+     */
+    private static synchronized void attachChannel() {
+        if (attached) return;
+        attached = true;
+        TelephonyLink.registerHandler(TelephonyLink.DOMAIN_SMS, new TelephonyLink.FrameHandler() {
+            @Override public void onFrame(int type, int flags, byte[] payload) {
+                if (payload == null || payload.length == 0) return;
+                String text = new String(payload, StandardCharsets.UTF_8);
+                ScheduledExecutorService executor = worker;
+                Runnable task = () -> take(type, text);
+                if (executor == null) {
+                    take(type, text);
+                    return;
+                }
+                try {
+                    executor.execute(task);
+                } catch (RejectedExecutionException stopped) {
+                    take(type, text);
+                }
+            }
+
+            @Override public void onGuestConnected() {
+                // It may have missed what arrived while it was away: hand it the spool again.
+                ScheduledExecutorService executor = worker;
+                Context ctx = context;
+                if (executor == null || ctx == null) return;
+                try {
+                    executor.execute(() -> replay(ctx));
+                } catch (RejectedExecutionException stopped) {
+                    // Stopped: the next start replays.
+                }
+            }
+        });
+    }
+
+    /** A frame from the guest, on the worker. */
+    private static void take(int type, String text) {
+        Context c = context;
+        if (c == null) return;
+        SmsRecord record = SmsRecord.decode(text);
+        if (record == null) return;
+        if (type == SmsRecord.SEND) {
+            // The same request twice (a resend after a lost answer) is one request.
+            if (!SmsState.validName(record.uuid)) return;
+            if (new File(dir(c, SmsRecord.OUTBOX), record.uuid).isFile()
+                    || new File(dir(c, SmsRecord.SENT), record.uuid).isFile()) return;
+            record.direction = "out";
+            write(dir(c, SmsRecord.OUTBOX), record.uuid, record.encode());
+            SmsRecord ack = new SmsRecord();
+            ack.uuid = record.uuid;
+            ack.state = "queued";
+            send(SmsRecord.ACK, ack);
+            return;
+        }
+        if (type == SmsRecord.ACK) {
+            if (!SmsState.validName(record.uuid)) return;
+            File message = new File(dir(c, SmsRecord.INBOX), record.uuid);
+            if (message.isFile()) message.delete();
+            return;
+        }
+        if (type == SmsRecord.SYNC) replay(c);
+    }
+
+    /** Every message the guest has not acknowledged yet, as frames. */
+    private static void replay(Context c) {
+        File[] messages = dir(c, SmsRecord.INBOX).listFiles();
+        if (messages == null) return;
+        for (File message : messages) {
+            String name = message.getName();
+            if (name.startsWith(".") || !message.isFile() || !SmsState.validName(name)) continue;
+            try {
+                SmsRecord record = SmsRecord.decode(read(message));
+                if (record == null) continue;
+                if (record.uuid == null || record.uuid.isEmpty()) record.uuid = name;
+                send(SmsRecord.INCOMING, record);
+            } catch (IOException e) {
+                Log.w(TAG, "Cannot read a message to hand over", e);
+            }
+        }
+    }
+
+    /** A record as a frame of the SMS domain; a lost frame loses nothing, the files remain. */
+    private static void send(int type, SmsRecord record) {
+        try {
+            TelephonyLink.sendFrame(type, 0, record.encode().getBytes(StandardCharsets.UTF_8));
+        } catch (RuntimeException e) {
+            Log.w(TAG, "Cannot hand a message to the guest", e);
+        }
     }
 }
