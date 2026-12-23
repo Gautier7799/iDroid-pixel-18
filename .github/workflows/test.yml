@@ -513,8 +513,15 @@ jobs:
           gh release view guest-cache >/dev/null 2>&1 || { echo "no guest-cache release"; exit 0; }
           gh release download guest-cache --pattern "$KEY.tar" --dir "$RUNNER_TEMP" \
             || { echo "no $KEY.tar in guest-cache"; exit 0; }
+          # The asset keeps the directory it was made in: `guest/<programs>` when that was
+          # build/. Nothing copied a directory into the guest root, so every test ran without
+          # its program. Take the level that holds the files, whichever the tar has.
+          rm -rf "$RUNNER_TEMP/programs" && mkdir -p "$RUNNER_TEMP/programs"
+          tar -xf "$RUNNER_TEMP/$KEY.tar" -C "$RUNNER_TEMP/programs"
+          from="$RUNNER_TEMP/programs"
+          if [ -d "$from/guest" ]; then from="$from/guest"; fi
           mkdir -p build/guest
-          tar -xf "$RUNNER_TEMP/$KEY.tar" -C build/guest
+          cp -a "$from"/. build/guest/
           echo "hit=true" >> "$GITHUB_OUTPUT"
       - name: The programs
         id: verify
