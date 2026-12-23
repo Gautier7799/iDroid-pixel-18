@@ -3,11 +3,42 @@
 // sms-v1 as the guest reads it: a message the phone received, the answer to one the guest asked
 // to send, and what the app writes when Android gave nothing. The writer is SmsRecord.java.
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
+#include "../../guest/sms/sms_in.h"
 #include "../../guest/sms/sms_record.h"
 
 static int failures;
+
+typedef struct {
+    int count;
+    char names[4][IDLD_SMS_UUID];
+    char uuids[4][IDLD_SMS_UUID];
+} scan_state;
+
+static int collect(void *context, const char *name, const idld_sms_record *record) {
+    scan_state *state = context;
+    if (state->count < 4) {
+        idld_copy(state->names[state->count], IDLD_SMS_UUID, name);
+        idld_copy(state->uuids[state->count], IDLD_SMS_UUID, record->uuid);
+    }
+    ++state->count;
+    return 0;
+}
+
+static void write_file(const char *dir, const char *name, const char *text) {
+    char path[512];
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    FILE *file = fopen(path, "wb");
+    if (!file) {
+        fprintf(stderr, "sms test failed: cannot write %s\n", path);
+        ++failures;
+        return;
+    }
+    fwrite(text, 1, strlen(text), file);
+    fclose(file);
+}
 
 static void expect_str(const char *field, const char *got, const char *want) {
     if (strcmp(got, want) != 0) {
@@ -75,6 +106,60 @@ int main(void) {
     idld_sms_parse(numbers, strlen(numbers), &odd);
     expect_int("id unparsable", odd.id, 0);
     expect_int("negative ts", odd.timestamp, 0);
+
+    // The writer names every record, and says why a send failed: both survive the round trip.
+    idld_sms_record named;
+    const char *full = "v1\ndir=in\nid=7\naddr=+9627\nbody=hi%0Athere\n"
+                       "ts=1766400000000\nstate=received\nuuid=in-7\nreason=\n";
+    if (idld_sms_parse(full, strlen(full), &named) != 1) {
+        fprintf(stderr, "sms test failed: no v1 line in a named record\n");
+        ++failures;
+    }
+    expect_str("uuid", named.uuid, "in-7");
+    expect_str("reason", named.reason, "");
+    expect_str("named body", named.body, "hi\nthere");
+
+    idld_sms_record refused;
+    const char *why = "v1\ndir=out\nuuid=r-1\nstate=failed\nreason=Radio is off\n";
+    idld_sms_parse(why, strlen(why), &refused);
+    expect_str("failed reason", refused.reason, "Radio is off");
+    expect_str("failed uuid", refused.uuid, "r-1");
+
+    // What sms-in/ holds: its records, in the order the directory gives them, and nothing of
+    // what else may be in there.
+    char dir[] = "/tmp/idroid-sms-XXXXXX";
+    if (mkdtemp(dir) == NULL) {
+        fprintf(stderr, "sms test failed: no temporary directory\n");
+        ++failures;
+    } else {
+        write_file(dir, "in-11", "v1\ndir=in\nid=11\naddr=+9627\nbody=one\n"
+                                 "ts=1766400000000\nstate=received\nuuid=in-11\n");
+        // No uuid field: the file's name is the name the app gave the message.
+        write_file(dir, "in-12", "v1\ndir=in\nid=12\naddr=+9627\nbody=two\n"
+                                 "ts=1766400001000\nstate=received\n");
+        write_file(dir, "not-a-record", "hello\n");
+        scan_state state;
+        memset(&state, 0, sizeof(state));
+        if (idld_sms_in_scan(dir, collect, &state) != 2 || state.count != 2) {
+            fprintf(stderr, "sms test failed: scanned %d records, not 2\n", state.count);
+            ++failures;
+        } else {
+            int seen_uuid = 0;
+            for (int i = 0; i < 2; ++i) {
+                seen_uuid += strcmp(state.uuids[i], "in-11") == 0;
+                seen_uuid += strcmp(state.uuids[i], "in-12") == 0;
+            }
+            if (seen_uuid != 2) {
+                fprintf(stderr, "sms test failed: uuids are \"%s\" and \"%s\"\n",
+                        state.uuids[0], state.uuids[1]);
+                ++failures;
+            }
+        }
+        if (idld_sms_in_scan("/tmp/idroid-sms-absent", collect, &state) != -1) {
+            fprintf(stderr, "sms test failed: a missing directory scanned\n");
+            ++failures;
+        }
+    }
 
     if (failures) return 1;
     printf("done\n");

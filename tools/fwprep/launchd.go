@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"sort"
 	"strings"
 	"syscall"
 
@@ -18,8 +19,11 @@ import (
 )
 
 // Bump whenever the pruning rules change so existing roots automatically re-prune from
-// launchd.plist.orig on the next `fwprep data`.
-const launchdPruneVersion = "p1-2-v39\n"
+// launchd.plist.orig on the next `fwprep data`. The stamp also carries a digest of the rules
+// themselves (pruneContentDigest), so two trees that changed them differently cannot share a
+// stamp: v39 named the cellular daemon here and imagent upstream, and either side's stamp
+// skipped the other side's pruning.
+const launchdPruneVersion = "p1-2-v40\n"
 
 // Daemons backed by the App cryptex (141-08824-252.dmg). When a root lacks
 // private/preboot/Cryptexes/App (e.g. an older root booting offline before backfill, or a
@@ -578,14 +582,46 @@ func hasAppCryptex(root string) bool {
 	return err == nil
 }
 
+// pruneContentDigest pins what pruning decides: the labels it disables, the ones it brings
+// back, the attributes it keeps and the app extensions it removes. It is part of the stamp so
+// that a tree whose rules differ from the one that stamped a root re-prunes it, whatever the
+// version number says.
+func pruneContentDigest() string {
+	h := sha256.New()
+	list := func(kind string, labels []string) {
+		for _, l := range labels {
+			fmt.Fprintf(h, "%s %s\n", kind, l)
+		}
+	}
+	set := func(kind string, labels map[string]bool) {
+		keys := make([]string, 0, len(labels))
+		for l := range labels {
+			keys = append(keys, l)
+		}
+		sort.Strings(keys)
+		list(kind, keys)
+	}
+	list("disabled", launchdDisabledLabels)
+	list("reenabled", launchdReenabledLabels)
+	list("disabled-extension", launchdDisabledAppExtensions)
+	list("account", accountServiceLabels)
+	list("watch-disabled", watchDisabledLabels)
+	set("eager", launchdEagerLabels)
+	set("startup", launchdStartupLabels)
+	set("core", launchdCoreKeepLabels)
+	set("watch-keep", watchKeepLabels)
+	set("watch-own", watchOwnLabels)
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
 func launchdPruneStamp(root string) string {
 	if isTV(root) {
-		return strings.TrimSpace(launchdPruneVersion) + "-tv1\n"
+		return strings.TrimSpace(launchdPruneVersion) + "-tv1+" + pruneContentDigest() + "\n"
 	}
 	if !isWatch(root) && !hasAppCryptex(root) {
-		return strings.TrimSuffix(launchdPruneVersion, "\n") + "-noapp\n"
+		return strings.TrimSuffix(launchdPruneVersion, "\n") + "-noapp+" + pruneContentDigest() + "\n"
 	}
-	return launchdPruneVersion
+	return strings.TrimSuffix(launchdPruneVersion, "\n") + "+" + pruneContentDigest() + "\n"
 }
 
 func jobProgram(job map[string]any) string {
@@ -869,8 +905,40 @@ func telephonyJob() map[string]any {
 	}
 }
 
-// Bump whenever installerJob, locationJob, telephonyJob, or the DNS job definition changes.
-const ownJobsStampVersion = "own-v2"
+// dnsJob is the DNS-SD daemon, registered where mDNSResponder is still in the cache to take
+// its dnssd service from (ownJobs).
+func dnsJob() map[string]any {
+	return map[string]any{
+		"Label":            "dev.idroid.dns",
+		"ProgramArguments": []any{"/usr/libexec/idroid-dns"},
+		"UserName":         "mobile",
+		"MachServices":     map[string]any{"com.apple.dnssd.service": true},
+		"RunAtLoad":        true,
+		"KeepAlive":        true,
+	}
+}
+
+// Bump whenever installerJob, locationJob, telephonyJob, dnsJob, or the DNS job definition
+// changes. ownJobsDigest covers the definitions themselves: the file identity below only
+// sees a rebuilt binary, not a job that changed in this tree.
+const ownJobsStampVersion = "own-v3"
+
+func ownJobsDigest(jobs ...map[string]any) string {
+	h := sha256.New()
+	for _, job := range jobs {
+		raw, err := plist.Marshal(job, plist.BinaryFormat)
+		if err != nil {
+			fmt.Fprintf(h, "%v\n", job)
+			continue
+		}
+		h.Write(raw)
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+func ownJobsDigestOf() string {
+	return ownJobsDigest(installerJob(), locationJob(), telephonyJob(), dnsJob())
+}
 
 func ownJobsStamp(root string, st os.FileInfo) string {
 	_, dnsErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-dns"))
@@ -880,8 +948,9 @@ func ownJobsStamp(root string, st os.FileInfo) string {
 	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
 		ino = sys.Ino
 	}
-	return fmt.Sprintf("%s dns=%t loc=%t tel=%t size=%d mtime=%d ino=%d\n",
-		ownJobsStampVersion, dnsErr == nil, locErr == nil, telErr == nil, st.Size(), st.ModTime().UnixNano(), ino)
+	return fmt.Sprintf("%s+%s dns=%t loc=%t tel=%t size=%d mtime=%d ino=%d\n",
+		ownJobsStampVersion, ownJobsDigestOf(), dnsErr == nil, locErr == nil, telErr == nil,
+		st.Size(), st.ModTime().UnixNano(), ino)
 }
 
 // ensureOwnJobs puts iDroid's daemons into /System/Library/xpc/launchd.plist where they are
@@ -948,14 +1017,7 @@ func ownJobs(root string, lds map[string]any) bool {
 		// Started with the system, not by its first DNS-SD request: libc's lookups reach
 		// mDNSResponder through its own socket, and resolve only once idroid-dns has published
 		// en0's service with its server (guest/dns/idroid-dns.c).
-		job := map[string]any{
-			"Label":            "dev.idroid.dns",
-			"ProgramArguments": []any{"/usr/libexec/idroid-dns"},
-			"UserName":         "mobile",
-			"MachServices":     map[string]any{service: true},
-			"RunAtLoad":        true,
-			"KeepAlive":        true,
-		}
+		job := dnsJob()
 		changed = changed || services[service] != nil || !reflect.DeepEqual(lds[dnsJobKey], job)
 		delete(services, service)
 		lds[dnsJobKey] = job
@@ -1015,6 +1077,7 @@ func jobCmd(args []string) (result error) {
 	fl := flag.NewFlagSet("job", flag.ExitOnError)
 	root := fl.String("root", "", "the root")
 	carPlay := fl.Bool("carplay", false, "restore the iPhone's CarPlay services on demand")
+	sms := fl.Bool("sms", false, "keep imagent running on demand for the SMS bridge's setting")
 	packages := fl.Bool("packages", false, "register the launch daemons of the rootless bootstrap's packages")
 	islandFill := fl.String("island-fill", "", "yes or no: draw the idle Dynamic Island pill in SpringBoard; empty: leave it")
 	fl.Parse(args)
@@ -1119,6 +1182,12 @@ func jobCmd(args []string) (result error) {
 	if display {
 		restored["com.apple.carkitd"] = true
 		restored["com.apple.caraccessoryd"] = true
+	}
+	// The SMS bridge's setting: Messages needs imagent for its store and its service lookups,
+	// and it is otherwise disabled with the rest of the account and messaging services. The
+	// job comes back on demand from the firmware's own .orig, as CarPlay's do.
+	if *sms && !isWatch(*root) && !isTV(*root) {
+		restored["com.apple.imagent"] = true
 	}
 	if len(restored) == 0 {
 		if err := syncRestoredJobs(*root, nil); err != nil {
