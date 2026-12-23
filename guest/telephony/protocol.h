@@ -23,6 +23,7 @@ extern "C" {
 #define IDTL_DOMAIN_MASK 0xFF00u
 #define IDTL_DOMAIN_SESSION 0x0000u
 #define IDTL_DOMAIN_STATUS 0x0100u
+#define IDTL_DOMAIN_SMS 0x0200u
 
 // Length-prefixed frame header on telephony.sock (12 bytes, little-endian).
 // All payloads in v1 are UTF-8 JSON objects.
@@ -52,6 +53,16 @@ enum idtl_msg_type {
   //   "networkType":"5G+"|"5G"|"LTE"|"4G"|"3G"|"E"|"GPRS"|"NONE",
   //   "androidNetworkType":int,"overrideNetworkType":int,"roaming":bool}
   IDTL_MSG_DATA_STATUS = 0x0103,
+
+  // 0x02xx: Text messages, both ways. A frame's payload is one sms-v1 record
+  // (guest/sms/sms_record.h), not JSON: the same text is the file the spool keeps, so a frame
+  // and a file cannot disagree about what a message is.
+  IDTL_MSG_SMS_SEND = 0x0201,         // Guest -> Host: send this (uuid names the answer)
+  IDTL_MSG_SMS_RESULT = 0x0202,       // Host -> Guest: one part's answer (uuid, state, reason)
+  IDTL_MSG_SMS_INCOMING = 0x0203,     // Host -> Guest: the phone received this
+  IDTL_MSG_SMS_ACK = 0x0204,          // Either way: queued by the host, or handed to iOS
+  IDTL_MSG_SMS_SYNC = 0x0205,         // Guest -> Host: hand me what I missed
+  IDTL_MSG_SMS_SYNC_RESULT = 0x0206,  // Host -> Guest: the spool, one message per frame
 };
 
 // Sends a framed message to the Android host over /dev/idroid-telephony.
@@ -94,6 +105,15 @@ void idroid_telephony_get_cell_state(struct idtl_cell_state *out);
 // Internal hooks for CoreTelephony status XPC modules (ct_xpc_service.m & ct_status_xpc.m).
 void idroid_ct_xpc_init(void);
 void idroid_ct_xpc_handle_frame(uint16_t type, uint16_t flags, const uint8_t *payload, uint32_t length);
+
+// The SMS domain (IDTL_DOMAIN_SMS): the spool under the guest's Library, and the way into iOS's
+// own messaging services. The spool is the durable half — a frame that is lost loses nothing,
+// because the host keeps the file until the guest acknowledges it.
+void idroid_ct_sms_init(void);
+void idroid_ct_sms_handle_frame(uint16_t type, uint16_t flags, const uint8_t *payload, uint32_t length);
+// Lists what this iOS offers for SMS (classes and selectors) and exits: the evidence a device
+// run has to give before the delivery path can be written against it.
+void idroid_ct_sms_probe(void);
 void idroid_ct_xpc_on_disconnect(void);
 void idroid_ct_status_xpc_init(void);
 

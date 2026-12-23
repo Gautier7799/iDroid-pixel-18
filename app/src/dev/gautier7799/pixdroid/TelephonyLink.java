@@ -46,10 +46,19 @@ final class TelephonyLink {
     static final int DOMAIN_MASK = 0xFF00;
     static final int DOMAIN_SESSION = 0x0000;
     static final int DOMAIN_STATUS = 0x0100;
+    static final int DOMAIN_SMS = 0x0200;
 
     // 0x00xx: Session
     static final int MSG_HELLO = 0x0001;
     static final int MSG_REQUEST_SNAPSHOT = 0x0002;
+
+    // 0x02xx: Text messages (both ways); the payload of each is an SmsRecord, not JSON
+    static final int MSG_SMS_SEND = SmsRecord.SEND;
+    static final int MSG_SMS_RESULT = SmsRecord.RESULT;
+    static final int MSG_SMS_INCOMING = SmsRecord.INCOMING;
+    static final int MSG_SMS_ACK = SmsRecord.ACK;
+    static final int MSG_SMS_SYNC = SmsRecord.SYNC;
+    static final int MSG_SMS_SYNC_RESULT = SmsRecord.SYNC_RESULT;
 
     // 0x01xx: Cellular status (Host -> Guest)
     static final int MSG_SIM_STATE = 0x0101;

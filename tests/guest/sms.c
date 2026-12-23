@@ -8,6 +8,7 @@
 
 #include "../../guest/sms/sms_in.h"
 #include "../../guest/sms/sms_record.h"
+#include "../../guest/sms/sms_wire.h"
 
 static int failures;
 
@@ -159,6 +160,68 @@ int main(void) {
             fprintf(stderr, "sms test failed: a missing directory scanned\n");
             ++failures;
         }
+    }
+
+    // A name is a file name, and it arrives from outside: both ends check it the same way, or
+    // one of them writes where the other does not read.
+    if (!idld_sms_valid_name("in-4242")) {
+        fprintf(stderr, "sms test failed: an inbox name is not a name\n");
+        ++failures;
+    }
+    if (!idld_sms_valid_name("out-4F2A-9C11") || !idld_sms_valid_name("a.b_c-d")) {
+        fprintf(stderr, "sms test failed: a guest's name is not a name\n");
+        ++failures;
+    }
+    const char *bad_names[] = {"", ".", "..", "../x", "a/b", "a\\b", ".taken", "a b", "a\nb",
+                               "../../../Library/sms.db", NULL};
+    for (int i = 0; bad_names[i] != NULL; ++i) {
+        if (idld_sms_valid_name(bad_names[i])) {
+            fprintf(stderr, "sms test failed: accepted a name: %s\n", bad_names[i]);
+            ++failures;
+        }
+    }
+    char long_name[IDLD_SMS_NAME_MAX + 8];
+    memset(long_name, 'a', sizeof(long_name) - 1);
+    long_name[sizeof(long_name) - 1] = '\0';
+    if (idld_sms_valid_name(long_name)) {
+        fprintf(stderr, "sms test failed: a name longer than %d was accepted\n", IDLD_SMS_NAME_MAX);
+        ++failures;
+    }
+
+    // What the daemon writes, the app reads: a body that would forge a field stays one value.
+    idld_sms_record wrote;
+    idld_sms_defaults(&wrote);
+    idld_copy(wrote.direction, sizeof(wrote.direction), "out");
+    idld_copy(wrote.address, sizeof(wrote.address), "+962790000000");
+    idld_copy(wrote.body, sizeof(wrote.body), "a=1\nb=2 100% done");
+    idld_copy(wrote.state, sizeof(wrote.state), "submitted");
+    idld_copy(wrote.uuid, sizeof(wrote.uuid), "out-1");
+    idld_copy(wrote.reason, sizeof(wrote.reason), "");
+    wrote.id = 4242;
+    wrote.timestamp = 1766400000000LL;
+    char encoded[IDLD_SMS_BODY * 4 + 512];
+    size_t encoded_len = idld_sms_encode(&wrote, encoded, sizeof(encoded));
+    if (encoded_len == 0) {
+        fprintf(stderr, "sms test failed: the encoder wrote nothing\n");
+        ++failures;
+    } else {
+        idld_sms_record read;
+        if (idld_sms_parse(encoded, encoded_len, &read) != 1) {
+            fprintf(stderr, "sms test failed: the encoder's text has no version line\n");
+            ++failures;
+        }
+        expect_str("encoded dir", read.direction, "out");
+        expect_str("encoded body", read.body, "a=1\nb=2 100% done");
+        expect_str("encoded uuid", read.uuid, "out-1");
+        expect_str("encoded state", read.state, "submitted");
+        expect_int("encoded id", read.id, 4242);
+        expect_int("encoded ts", read.timestamp, 1766400000000LL);
+    }
+    // Too small a buffer writes nothing rather than half a record.
+    char tiny[16];
+    if (idld_sms_encode(&wrote, tiny, sizeof(tiny)) != 0) {
+        fprintf(stderr, "sms test failed: a record fit a buffer it cannot fit\n");
+        ++failures;
     }
 
     if (failures) return 1;
