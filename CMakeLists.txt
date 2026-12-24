@@ -63,6 +63,7 @@ add_executable(ikernel
   kernel/bluetooth.cpp
   kernel/bluetooth_audio.cpp
   kernel/sensors.cpp
+  kernel/cellular.cpp
   kernel/torch.cpp
   kernel/wifi.cpp
   kernel/hostlink.cpp

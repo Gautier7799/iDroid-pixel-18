@@ -46,7 +46,18 @@ tested only for what can be tested here; upstream's would be new code built on a
 
 ## Moving to the upstream path
 
-Porting it needs, in this order: `kernel/cellular.{h,cpp}` and its sysctl, `hostlink` framing,
+Landed from upstream, kernel side and guest side: `kernel/cellular.{h,cpp}` (the 128-byte report,
+'IDCL'), the `'IDCL'` record in `kernel/hostlink.cpp`, `net.idroid.cellular` (OID 0x1ff8) in
+`kernel/bsd_sysctl.cpp` with `cellular::init()` before the first fork in `kernel/main.cpp`,
+`guest/cellular/{idroid-cellular.m,entitlements.plist}`, and `scripts/build-cellular.sh`.
+`tests/host/test_cellular_contract.py` holds those five files to one layout.
+
+Still to come, and the reason each waits: `CellularLink` (the app's sender, 226 lines of Java
+that cannot be compiled in this container), the `dev.idroid.cellular` launchd job (a job that
+names a program the app has not shipped yet is a daemon launchd restarts forever), and the
+packaging of `build/guest-cellular/idroid-cellular` into the APK.
+
+The rest of the list is what the whole path needs: `kernel/cellular.{h,cpp}` and its sysctl, `hostlink` framing,
 `guest/cellular/{idroid-cellular.m,entitlements.plist}`, `scripts/build-cellular.sh`,
 `fwprep`'s launchd job and stamp bump, `CellularLink` beside `CellStatusMonitor`, and the APK
 job's part check. Every one of those is built on macOS or in the guest, so none of it can be

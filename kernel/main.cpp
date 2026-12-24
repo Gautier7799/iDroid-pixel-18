@@ -24,6 +24,7 @@
 #include "device_id.h"
 #include "diskimage.h"
 #include "fileport.h"
+#include "cellular.h"
 #include "sensors.h"
 #include "gpu.h"
 #include "home_cores.h"
@@ -386,6 +387,7 @@ int main(int argc, char** argv) {
   iokit::init_panel_power();
   battery::init();  // before the first fork: every guest process reads the same report
   sensors::init();  // the same for location fixes
+  cellular::init();  // and for the phone's SIM cards (kernel/cellular.h)
   wifi::init();
   torch::init();  // before the first fork: shared torch state and requests
   if (wifi_socket) wifi::enable();
