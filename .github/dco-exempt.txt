@@ -10,9 +10,6 @@
 # This file may only shrink. A commit whose sha is here and that leaves the branch takes its
 # line with it.
 
-# Added 2026-12-24: this branch's own commits, pushed before `git commit -s` was used.
-# They are published, so a trailer cannot be added without rewriting the branch, which this
-# work is not allowed to do - the case the note above describes. Every later commit is signed.
 00f7678cfc582ba8024455c0d5c8b4e7336da35c  # app, fwprep: draw iOS on the CPU at 2x, with Reduce Transparency (#2891)
 04a315914381e6227bb7a91a1e6540110199c852  # net: mark a default NECP path as global internet (#210) (#2560)
 0c6b13050abe5eb0cad2e418b95ab617aea28206  # app: offer "I did it with ADB" only on Android 12 (#4396)
@@ -42,9 +39,7 @@
 5cec6488d7006c840046b620ad9ee814bdea3c95  # sms: report what the radio actually did, and keep collecting off-screen
 5e37f2dac63651c6eb7898898bb36b4737c0357e  # app: refresh settings UI with theme modes, search and custom dialogs (#2810)
 5ec2522e51e491e88dfc8c56b9a74f8d6fd52493  # integration: the fork's source path in the tests and scripts upstream brought
-641a70f967b852248086ab5800d8564233994399  # fwprep: pin the DNS job, and pass the SMS setting from the app
 676c48dcd13cd07270e22a2b8ff5cfa19c323275  # kernel/codesign: cap cached guest path at MAXPATHLEN (#2874)
-6b37269d16a2f1ba46613822b886313d7022a115  # fwprep: hold both sides of the DNS job swap
 6dbc43b6768eef1d1c395994e899cb56b77c2a92  # CONTRIBUTING, AGENTS: mention the maintainer only when it is needed (#3350)
 6ed308b683ddbf4200651bd6146054f2ec748821  # site: version 0.10's facts, a sharing picture, the demo video, and fixes for search (#3309)
 771a32bdcd934b01a152df313a2be36f05eba98b  # test: InstallJobs needs GuestPaths on the isolated compile list
@@ -52,7 +47,6 @@
 7e47f989a7c82a2482cd814efb8fef9cd12ee631  # app: one READ_PHONE_STATE, not two
 93ff2b1c05a2e98176bbcdef857c1d1341f94879  # app, fwprep: download and install tvOS and HomeView without a computer (#4391)
 96fa9f80b32bb4396f6d283fb0f140557d1b6eb0  # fwprep: preserve H.264 references when frame_num repeats (#2892)
-9c1ee4cab5498ac8850234e6dac717a2376e697e  # fwprep: imagent is an account service, as upstream #4540 made it
 a2bf1545f31c1ef775bb10de412a5b5a846aa7d1  # app: the way to CPU rendering as a small line, not a button (#2771)
 b7d950258c6c4013e22a48ad5f52ad7d3fee8398  # integration: upstream iDroid 2026-12-21 (b39c8ec7) on the fork
 b850ae3b5dba204bc536ed747f3ccf27e9e2a26d  # app: name the status publisher TelephonyStatusLink, leaving TelephonyLink to upstream
@@ -60,7 +54,6 @@ b8ea48182cfe902732d334400d9440bcad430fc5  # gpu: draw Core Animation's variable 
 ba881bc1b449c15a9faa8714485d69aafbe80c68  # fwprep: avoid 16-bit float QuartzCore buffers in CPU mode (#3262)
 bc07928e458f500921a6537240359e44673a682e  # sms: the messages wait in the guest's Library, where its daemons can read them
 be0656c8d37d019e3652cf14dbf0d44a1245ef3e  # site: English and Chinese pages, and pages to download, check a phone, install IPAs and read the notes (#3336)
-bff8f4d85bc8bd14432a2cef9bf8f0eded0b52fd  # fwprep: a prune stamp names its rules (v40), and sms-in reads uuid and reason
 c38538763c0c903920f6d9cddf256962362bdb8b  # Merge #4454: a port name carries its generation, and a dead right stays dead
 ccbb6e87770cecd6deb362fe6349cf3781a4e414  # ci: an APK builds from the kept parts when the Mac queue drops its job
 cd19e97bca900d4329da11d72474a290ee111059  # kernel: stop echoing Wi-Fi power requests as state changes (#2455)
