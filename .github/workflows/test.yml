@@ -270,7 +270,7 @@ jobs:
                      CameraSelectionTest \
                      BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest CellStatusStateTest NotifyStateTest ExitSummaryTest HapticDetectorTest NetworkReportTest \
                      UpdateSiteTest UpdateFeedTest NetworkSummaryTest ThermalSnapshotTest MacKeyMapCharTest PhantomGuideTest \
-                     TelephonyStatusTest SmsRecordTest SmsStateTest; do
+                     TelephonyStatusTest SmsRecordTest SmsStateTest NotifyRecordTest; do
             java -cp build/host/java-classes "dev.gautier7799.pixdroid.$cls"
           done
           ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
@@ -488,7 +488,7 @@ jobs:
       - id: key
         run: |
           INPUTS=$(git ls-files -s -- tests/guest tests/abi 'guest/installer/*.h' guest/location/host-fix.h guest/panel \
-            'guest/sms/*.h' 'guest/telephony/*.h' \
+            'guest/sms/*.h' 'guest/notify/*.h' 'guest/telephony/*.h' \
             scripts/build-guest.sh scripts/test-abi.sh scripts/abi-compare.py)
           [ -n "$INPUTS" ]
           echo "key=guest-xcode-${XCODE_VERSION}-$(printf '%s\n' "$INPUTS" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
