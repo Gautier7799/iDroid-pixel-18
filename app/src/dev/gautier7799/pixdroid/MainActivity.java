@@ -1332,7 +1332,15 @@ public final class MainActivity extends Activity {
         if (external != null) external.start();
         if (Device.current(this) == Device.PHONE) motionLink = MotionLink.start(this);
         if (Device.current(this).ios()) LocationLink.start(this);  // while Pixdroid is in front (where the permission is granted)
-        if (Device.current(this).ios()) TelephonyStatusLink.start(this);  // the phone's SIM and network, while iOS is in front
+        // The phone's SIM and network, while iOS is in front, on both paths until the new one is
+        // proven on a phone: TelephonyStatusLink writes the file the guest reads today, and
+        // TelephonyLink opens the socket idroid-telephonyd asks its questions on, which
+        // CellStatusMonitor fills. Neither is dropped before the other is seen to answer.
+        if (Device.current(this).ios()) {
+            TelephonyStatusLink.start(this);
+            TelephonyLink.start(this);
+            CellStatusMonitor.start(this);
+        }
         if (Device.current(this).ios()) SmsLink.start(this);  // the phone's messages, for as long as the guest runs
         // What iOS puts in On My iPhone > Send to Android, in Download/iOS.
         if (Device.current(this).ios()) SendToAndroid.start(this);
@@ -1467,7 +1475,10 @@ public final class MainActivity extends Activity {
         super.onRequestPermissionsResult(request, permissions, results);
         if (request == CameraLink.REQUEST && camera != null)
             camera.permissionResult(results.length != 0 && results[0] == android.content.pm.PackageManager.PERMISSION_GRANTED);
-        else if (request == TelephonyStatusLink.REQUEST) TelephonyStatusLink.start(this);
+        else if (request == TelephonyStatusLink.REQUEST) {
+            TelephonyStatusLink.start(this);
+            CellStatusMonitor.refresh();  // the readings the new path answers with
+        }
         else if (request == SmsLink.REQUEST) {
             SmsLink.permissionResult(this, results);
             SmsLink.start(this);
@@ -1586,6 +1597,8 @@ public final class MainActivity extends Activity {
         if (motionLink != null) { motionLink.release(); motionLink = null; }
         LocationLink.stop(this);
         TelephonyStatusLink.stop();
+        CellStatusMonitor.stop();
+        TelephonyLink.stop();
         // SmsLink keeps running with iOS: BackgroundService holds the process, so a message
         // that arrives while the app is off-screen is carried over, not missed.
         if (displayManager != null) displayManager.unregisterDisplayListener(displayListener);

@@ -67,6 +67,13 @@ class TelephonyBridgesTest(unittest.TestCase):
                                  f"{service} is claimed by {claimed.get(service)} and {name}")
                 claimed[service] = name
 
+    def test_the_old_answering_path_is_inventoried_until_it_is_removed(self):
+        """Neither file goes before the transition says what has to hold first."""
+        document = (ROOT / "docs/telephony-transition.md").read_text()
+        for name in ("ct_xpc_service.m", "ct_status_xpc.m"):
+            self.assertTrue((GUEST / name).exists(), f"{name} is gone")
+            self.assertIn(name, document, f"{name} is not in the transition")
+
     def test_the_bridge_domains_are_distinct(self):
         protocol = (GUEST / "protocol.h").read_text()
         values = {}
