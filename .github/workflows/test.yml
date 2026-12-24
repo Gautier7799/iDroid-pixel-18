@@ -248,7 +248,7 @@ jobs:
             app/src/dev/gautier7799/pixdroid/CameraYuv.java tests/android/CameraYuvTest.java \
             app/src/dev/gautier7799/pixdroid/CellStatusState.java tests/android/CellStatusStateTest.java \
             app/src/dev/gautier7799/pixdroid/NotifyRecord.java app/src/dev/gautier7799/pixdroid/NotifyState.java \
-            tests/android/NotifyStateTest.java \
+            tests/android/NotifyStateTest.java tests/android/NotifyRecordTest.java \
             app/src/dev/gautier7799/pixdroid/ExitSummary.java tests/android/ExitSummaryTest.java \
             app/src/dev/gautier7799/pixdroid/HapticDetector.java tests/android/HapticDetectorTest.java \
             app/src/dev/gautier7799/pixdroid/NetworkReport.java tests/android/NetworkReportTest.java \
