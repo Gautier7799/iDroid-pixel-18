@@ -283,8 +283,10 @@ jobs:
             app/src/dev/gautier7799/pixdroid/PrivilegeBinderProvider.java \
             app/src/dev/gautier7799/pixdroid/PrivilegeRootServer.java \
             app/src/dev/gautier7799/pixdroid/HostPrivilege.java \
-            tests/android/HostPrivilegeTest.java
+            tests/android/HostPrivilegeTest.java \
+            app/src/dev/gautier7799/pixdroid/CallControl.java tests/android/CallControlTest.java
           java -cp "$PRIV_CP" dev.gautier7799.pixdroid.HostPrivilegeTest
+          java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallControlTest
 
   build-ikernel:
     needs: plan
