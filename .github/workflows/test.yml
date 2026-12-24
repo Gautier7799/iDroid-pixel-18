@@ -478,7 +478,7 @@ jobs:
       # /usr/local/bin/hello (`ikernel: cannot load ... errno 2`, 2026-12-23). What is there is
       # what counts, and what is taken from the release is handed to `guest` as an artifact of
       # its own, so that a stale cache cannot shadow it.
-      hit: ${{ steps.verify.outcome == 'success' }}
+      hit: ${{ steps.verify.outputs.state == 'kept' }}
     steps:
       - uses: actions/checkout@v7
       # git's own list of those files (path, mode, content), so that a renamed source is
@@ -528,8 +528,9 @@ jobs:
       # A miss is the ordinary case after a change to a test's source, and it is not this job's
       # failure: `guest-build` makes the programs on a Mac and `guest` takes them from its
       # artifact. So this step answers a question ("are they here?") instead of failing: it
-      # writes `state`, and the save and the upload below read it. A real failure still fails -
-      # the programs being absent is not one, and nothing else is tolerated.
+      # writes `state`, and the job's `hit`, the save and the upload all read it. A restored
+      # cache that holds no programs is a miss too, which is the point: `hit` says what is
+      # there, not what was found, or `guest` waits for an artifact nobody made.
       - name: The programs
         id: verify
         run: |
