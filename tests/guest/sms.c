@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+// mkdtemp is POSIX.1-2008, and the iOS SDK declares it only when the headers are asked for
+// more than ISO C. Without this the guest build stops at the first mkdtemp (2026-12-24).
+#define _POSIX_C_SOURCE 200809L
+
 // sms-v1 as the guest reads it: a message the phone received, the answer to one the guest asked
 // to send, and what the app writes when Android gave nothing. The writer is SmsRecord.java.
 #include <stdio.h>
