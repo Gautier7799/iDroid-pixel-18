@@ -154,7 +154,12 @@ jobs:
     if: >-
       always() && needs.ios-kept.outputs.hit != 'true'
       && needs.ios-retry.result != 'success' && needs.ios-retry.result != 'skipped'
-    runs-on: xcode-27
+    # The last attempt goes to GitHub's own macOS image instead of the xcode-27 pool: that pool
+    # answered on 2026-12-22 (run 51164876858, guest-build on runner "GitHub Actions 1000004670")
+    # and assigned nothing to three ios attempts on 23 and 24 December, while macos-26 answered
+    # this repo's ios job the same day (run 51145227978, runner "GitHub Actions 1000004633").
+    # Both are real: neither is a name guessed at.
+    runs-on: macos-26
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
