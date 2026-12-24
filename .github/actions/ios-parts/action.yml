@@ -34,7 +34,7 @@ runs:
           build/gpu/bundle-mac/reims-graphics.bundle
         key: bundle-xcode-${{ env.XCODE_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/bundle/**', 'gpu/env.sh', 'scripts/build-gpu.sh') }}
 
-    - name: Camera provider, mirroring encoder, speaker driver, IPA installer, DNS bridge, location and telephony daemons
+    - name: Camera provider, mirroring encoder, speaker driver, IPA installer, DNS bridge, location, telephony and cellular daemons
       shell: bash
       run: |
         scripts/build-camera.sh
@@ -45,6 +45,7 @@ runs:
         scripts/build-dns.sh
         scripts/build-location.sh
         scripts/build-telephony.sh
+        scripts/build-cellular.sh
     - name: CarPlay display encoder tests
       shell: bash
       run: scripts/test-ftvc.sh

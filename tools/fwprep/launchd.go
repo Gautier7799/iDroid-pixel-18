@@ -926,7 +926,23 @@ func dnsJob() map[string]any {
 // Bump whenever installerJob, locationJob, telephonyJob, dnsJob, or the DNS job definition
 // changes. ownJobsDigest covers the definitions themselves: the file identity below only
 // sees a rebuilt binary, not a job that changed in this tree.
-const ownJobsStampVersion = "own-v3"
+const cellularJobKey = "/System/Library/LaunchDaemons/dev.idroid.cellular.plist"
+
+// cellularJob publishes the phone's SIM cards into iOS's status bar (guest/cellular,
+// kernel/cellular.h). Like the telephony daemon's, it is registered only where its program is:
+// a job naming a program the app has not put there is one launchd restarts for nothing.
+func cellularJob() map[string]any {
+	return map[string]any{
+		"Label":            "dev.idroid.cellular",
+		"ProgramArguments": []any{"/usr/libexec/idroid-cellular"},
+		"UserName":         "root",
+		"RunAtLoad":        true,
+		"KeepAlive":        map[string]any{"SuccessfulExit": false},
+		"ProcessType":      "Background",
+	}
+}
+
+const ownJobsStampVersion = "own-v4"
 
 func ownJobsDigest(jobs ...map[string]any) string {
 	h := sha256.New()
@@ -942,19 +958,21 @@ func ownJobsDigest(jobs ...map[string]any) string {
 }
 
 func ownJobsDigestOf() string {
-	return ownJobsDigest(installerJob(), locationJob(), telephonyJob(), dnsJob())
+	return ownJobsDigest(installerJob(), locationJob(), telephonyJob(), cellularJob(), dnsJob())
 }
 
 func ownJobsStamp(root string, st os.FileInfo) string {
 	_, dnsErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-dns"))
 	_, locErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-location"))
 	_, telErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-telephonyd"))
+	_, cellErr := os.Stat(filepath.Join(root, "usr/libexec/idroid-cellular"))
 	var ino uint64
 	if sys, ok := st.Sys().(*syscall.Stat_t); ok {
 		ino = sys.Ino
 	}
-	return fmt.Sprintf("%s+%s dns=%t loc=%t tel=%t size=%d mtime=%d ino=%d\n",
+	return fmt.Sprintf("%s+%s dns=%t loc=%t tel=%t cell=%t size=%d mtime=%d ino=%d\n",
 		ownJobsStampVersion, ownJobsDigestOf(), dnsErr == nil, locErr == nil, telErr == nil,
+		cellErr == nil,
 		st.Size(), st.ModTime().UnixNano(), ino)
 }
 
@@ -1053,6 +1071,16 @@ func ownJobs(root string, lds map[string]any) bool {
 		lds[telephonyJobKey] = job
 	} else if os.IsNotExist(err) && lds[telephonyJobKey] != nil {
 		delete(lds, telephonyJobKey)
+		changed = true
+	}
+	// The status bar daemon (guest/cellular): the phone's SIM cards as overrides.
+	_, err = os.Stat(filepath.Join(root, "usr/libexec/idroid-cellular"))
+	if err == nil {
+		job := cellularJob()
+		changed = changed || !reflect.DeepEqual(lds[cellularJobKey], job)
+		lds[cellularJobKey] = job
+	} else if os.IsNotExist(err) && lds[cellularJobKey] != nil {
+		delete(lds, cellularJobKey)
 		changed = true
 	}
 	return changed
