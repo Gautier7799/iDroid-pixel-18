@@ -1341,6 +1341,11 @@ public final class MainActivity extends Activity {
             TelephonyLink.start(this);
             CellStatusMonitor.start(this);
             CellularLink.start(this);  // the SIM cards, as the status bar's overrides (IDCL)
+            // The call's four moments, to logcat until the guest has a channel to read them:
+            // a ringing call, a placed one, an answer, an end. Answering and ending go the
+            // other way, through CallControl (Android Telecom).
+            CallEvents.start(this, (event, number) -> android.util.Log.i("PixdroidCall",
+                    event + (number == null || number.isEmpty() ? "" : " " + number)));
         }
         if (Device.current(this).ios()) SmsLink.start(this);  // the phone's messages, for as long as the guest runs
         // What iOS puts in On My iPhone > Send to Android, in Download/iOS.
@@ -1601,6 +1606,7 @@ public final class MainActivity extends Activity {
         CellStatusMonitor.stop();
         TelephonyLink.stop();
         CellularLink.stop();
+        CallEvents.stop(this);
         // SmsLink keeps running with iOS: BackgroundService holds the process, so a message
         // that arrives while the app is off-screen is carried over, not missed.
         if (displayManager != null) displayManager.unregisterDisplayListener(displayListener);
