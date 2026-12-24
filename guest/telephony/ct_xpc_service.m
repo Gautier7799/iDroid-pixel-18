@@ -822,7 +822,9 @@ static id default_carrier_bundle_value(NSString *key) {
   if ([key isEqualToString:@"CarrierName"]) {
     __block NSString *name = nil;
     dispatch_sync(gStateQueue, ^{
-      name = cstr_to_ns(gState.sim.carrier_name, @"Carrier");
+      // What Android reported, and nothing else: a fallback name would be a carrier the radio
+      // never saw, shown beside a SIM that may not be registered.
+      name = cstr_to_ns(gState.sim.carrier_name, @"");
     });
     return name;
   }
