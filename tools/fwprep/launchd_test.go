@@ -4490,8 +4490,13 @@ func TestOwnJobsStampContentSensitive(t *testing.T) {
 	}
 	root := t.TempDir()
 	stamp := ownJobsStamp(root, st)
-	if !strings.HasPrefix(stamp, "own-v3+"+ownJobsDigestOf()+" ") {
+	if !strings.HasPrefix(stamp, "own-v4+"+ownJobsDigestOf()+" ") {
 		t.Fatalf("stamp %q does not carry the jobs' digest", stamp)
+	}
+	// The status bar daemon's program is part of the stamp: a boot that has it gets the job
+	// registered, one that does not gets it taken out again.
+	if !strings.Contains(stamp, "cell=false") {
+		t.Fatalf("stamp %q does not say whether idroid-cellular is there", stamp)
 	}
 	if again := ownJobsStamp(root, st); again != stamp {
 		t.Fatalf("stamp is not stable: %q then %q", stamp, again)
