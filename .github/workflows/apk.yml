@@ -85,7 +85,10 @@ jobs:
       # key as a changed one is. Not scripts/gpu-sources.sh: a change to it changes no source.
       - id: key
         run: |
-          INPUTS=$(git ls-files -s -- guest site/idroid-logo.svg scripts/build-camera.sh scripts/build-airplay.sh \
+          # guest/sms is not here: no script of the ios job compiles it, and its headers reach
+          # only tests/guest/sms.c, which test.yml keys on. A header changed there rebuilt
+          # every Mac part of the APK for nothing (2026-12-23).
+          INPUTS=$(git ls-files -s -- guest ':(exclude)guest/sms' site/idroid-logo.svg scripts/build-camera.sh scripts/build-airplay.sh \
             scripts/build-audio.sh scripts/build-gamepad.sh scripts/build-installer.sh scripts/build-dns.sh \
             scripts/build-location.sh scripts/build-telephony.sh \
             scripts/test-ftvc.sh tests/host/FtvcEncoderTest.m tests/host/ftvctimingtest.c \
