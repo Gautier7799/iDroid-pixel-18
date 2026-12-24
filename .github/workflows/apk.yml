@@ -133,8 +133,9 @@ jobs:
   # (2026-12-23, 2026-12-24). Two more attempts, as test.yml makes at the guest's programs.
   ios-retry:
     needs: [ios-kept, ios]
+    # always(): a cancelled need skips what follows it, and a Mac the queue drops is cancelled.
     if: >-
-      needs.ios-kept.outputs.hit != 'true'
+      always() && needs.ios-kept.outputs.hit != 'true'
       && (needs.ios.result == 'cancelled' || needs.ios.result == 'failure')
     runs-on: macos-26
     timeout-minutes: 30
@@ -145,7 +146,7 @@ jobs:
   ios-retry-2:
     needs: [ios-kept, ios-retry]
     if: >-
-      needs.ios-kept.outputs.hit != 'true'
+      always() && needs.ios-kept.outputs.hit != 'true'
       && (needs.ios-retry.result == 'cancelled' || needs.ios-retry.result == 'failure')
     runs-on: macos-26
     timeout-minutes: 30
