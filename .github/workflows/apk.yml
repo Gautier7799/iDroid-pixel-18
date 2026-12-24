@@ -127,66 +127,34 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Xcode
-        run: |
-          DEVELOPER_DIR="$(xcode-select -p)"
-          if [ ! -d "$DEVELOPER_DIR" ]; then
-            echo "::error::no Xcode ${XCODE_VERSION}: this image has $(ls -d /Applications/Xcode*.app | tr '\n' ' ')"
-            exit 1
-          fi
-          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          DEVELOPER_DIR="$DEVELOPER_DIR" xcodebuild -version
-          SDK=$(DEVELOPER_DIR="$DEVELOPER_DIR" xcrun --sdk iphoneos --show-sdk-version)
-          echo "iOS SDK $SDK"
-          echo "IOS_SDK=$SDK" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/ios-parts
 
-      # The Metal bundles are built from reims-vgpu's guest sources and gpu/bundle alone: kept by
-      # themselves as well, so that a change to guest/ does not build them again.
-      - uses: actions/cache@v6
-        id: bundle
-        with:
-          path: |
-            build/gpu/bundle/reims-graphics.bundle
-            build/gpu/bundle-watch/reims-graphics.bundle
-            build/gpu/bundle-mac/reims-graphics.bundle
-          key: bundle-xcode-${{ env.XCODE_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/bundle/**', 'gpu/env.sh', 'scripts/build-gpu.sh') }}
+  # A Mac the queue drops is cancelled, not failed, and the run then has no parts and no APK
+  # (2026-12-23, 2026-12-24). Two more attempts, as test.yml makes at the guest's programs.
+  ios-retry:
+    needs: [ios-kept, ios]
+    if: >-
+      needs.ios-kept.outputs.hit != 'true'
+      && (needs.ios.result == 'cancelled' || needs.ios.result == 'failure')
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-parts
 
-      - name: Camera provider, mirroring encoder, speaker driver, IPA installer, DNS bridge, location and telephony daemons
-        run: |
-          scripts/build-camera.sh
-          scripts/build-airplay.sh
-          scripts/build-audio.sh
-          scripts/build-gamepad.sh
-          scripts/build-installer.sh
-          scripts/build-dns.sh
-          scripts/build-location.sh
-          scripts/build-telephony.sh
-      - name: CarPlay display encoder tests
-        run: scripts/test-ftvc.sh
-      - name: Metal bundles
-        if: steps.bundle.outputs.cache-hit != 'true'
-        run: |
-          scripts/gpu-sources.sh reims-vgpu
-          IOS_MIN="$IOS_SDK" JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle
-
-      # One archive, which keeps the files' modes as they are: an artifact's files lose them.
-      - name: Pack
-        run: |
-          mkdir -p build/ios
-          tar -cf build/ios/ios.tar -C build camera guest-airplay guest-audio guest-audio-mac guest-gamepad guest-installer guest-dns \
-            guest-location guest-telephony \
-            gpu/bundle/reims-graphics.bundle gpu/bundle-watch/reims-graphics.bundle \
-            gpu/bundle-mac/reims-graphics.bundle
-          ls -l build/ios
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ios
-          path: build/ios/
-          retention-days: 1
-          if-no-files-found: error
+  ios-retry-2:
+    needs: [ios-kept, ios-retry]
+    if: >-
+      needs.ios-kept.outputs.hit != 'true'
+      && (needs.ios-retry.result == 'cancelled' || needs.ios-retry.result == 'failure')
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-parts
 
   build:
-    needs: [ios-kept, ios]
+    needs: [ios-kept, ios, ios-retry, ios-retry-2]
     # ios skipped is the kept parts found; without this a skipped need skips this. A Mac the
     # queue drops is cancelled, not failed, and GitHub answers cancelled() true for the jobs
     # that follow one, so this is always() and asks the results it needs itself: the kept parts
@@ -194,7 +162,10 @@ jobs:
     if: >-
       always() && needs.ios-kept.result == 'success'
       && (needs.ios.result == 'success' || needs.ios.result == 'skipped'
-          || (needs.ios.result == 'cancelled' && needs.ios-kept.outputs.hit == 'true'))
+          || needs.ios-retry.result == 'success' || needs.ios-retry-2.result == 'success'
+          || ((needs.ios.result == 'cancelled' || needs.ios-retry.result == 'cancelled'
+               || needs.ios-retry-2.result == 'cancelled')
+              && needs.ios-kept.outputs.hit == 'true'))
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
