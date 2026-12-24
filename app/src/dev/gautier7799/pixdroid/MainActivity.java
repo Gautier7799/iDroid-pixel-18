@@ -1340,6 +1340,7 @@ public final class MainActivity extends Activity {
             TelephonyStatusLink.start(this);
             TelephonyLink.start(this);
             CellStatusMonitor.start(this);
+            CellularLink.start(this);  // the SIM cards, as the status bar's overrides (IDCL)
         }
         if (Device.current(this).ios()) SmsLink.start(this);  // the phone's messages, for as long as the guest runs
         // What iOS puts in On My iPhone > Send to Android, in Download/iOS.
@@ -1599,6 +1600,7 @@ public final class MainActivity extends Activity {
         TelephonyStatusLink.stop();
         CellStatusMonitor.stop();
         TelephonyLink.stop();
+        CellularLink.stop();
         // SmsLink keeps running with iOS: BackgroundService holds the process, so a message
         // that arrives while the app is off-screen is carried over, not missed.
         if (displayManager != null) displayManager.unregisterDisplayListener(displayListener);
