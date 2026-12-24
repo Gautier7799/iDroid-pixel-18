@@ -1,0 +1,73 @@
+# What only a Mac makes for the APK: the camera provider, the mirroring encoder, the speaker
+# driver, the IPA installer, the DNS bridge, the location and telephony daemons, and the Metal
+# bundles. One definition for the attempts apk.yml makes at it: a Mac no runner picks up is
+# cancelled after fifteen minutes in the queue (2026-12-23: 15m02s with runner_name empty, and
+# again on 2026-12-24), so a cancelled attempt is retried instead of ending the run with no APK.
+name: iOS parts
+description: The guest's parts of the APK and their tests, on a Mac
+
+runs:
+  using: composite
+  steps:
+    - name: Xcode
+      shell: bash
+      run: |
+        DEVELOPER_DIR="$(xcode-select -p)"
+        if [ ! -d "$DEVELOPER_DIR" ]; then
+          echo "::error::no Xcode ${XCODE_VERSION}: this image has $(ls -d /Applications/Xcode*.app | tr '\n' ' ')"
+          exit 1
+        fi
+        echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
+        DEVELOPER_DIR="$DEVELOPER_DIR" xcodebuild -version
+        SDK=$(DEVELOPER_DIR="$DEVELOPER_DIR" xcrun --sdk iphoneos --show-sdk-version)
+        echo "iOS SDK $SDK"
+        echo "IOS_SDK=$SDK" >> "$GITHUB_ENV"
+
+    # The Metal bundles are built from reims-vgpu's guest sources and gpu/bundle alone: kept by
+    # themselves as well, so that a change to guest/ does not build them again.
+    - uses: actions/cache@v6
+      id: bundle
+      with:
+        path: |
+          build/gpu/bundle/reims-graphics.bundle
+          build/gpu/bundle-watch/reims-graphics.bundle
+          build/gpu/bundle-mac/reims-graphics.bundle
+        key: bundle-xcode-${{ env.XCODE_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/bundle/**', 'gpu/env.sh', 'scripts/build-gpu.sh') }}
+
+    - name: Camera provider, mirroring encoder, speaker driver, IPA installer, DNS bridge, location and telephony daemons
+      shell: bash
+      run: |
+        scripts/build-camera.sh
+        scripts/build-airplay.sh
+        scripts/build-audio.sh
+        scripts/build-gamepad.sh
+        scripts/build-installer.sh
+        scripts/build-dns.sh
+        scripts/build-location.sh
+        scripts/build-telephony.sh
+    - name: CarPlay display encoder tests
+      shell: bash
+      run: scripts/test-ftvc.sh
+    - name: Metal bundles
+      if: steps.bundle.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        scripts/gpu-sources.sh reims-vgpu
+        IOS_MIN="$IOS_SDK" JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle
+
+    # One archive, which keeps the files' modes as they are: an artifact's files lose them.
+    - name: Pack
+      shell: bash
+      run: |
+        mkdir -p build/ios
+        tar -cf build/ios/ios.tar -C build camera guest-airplay guest-audio guest-audio-mac guest-gamepad guest-installer guest-dns \
+          guest-location guest-telephony \
+          gpu/bundle/reims-graphics.bundle gpu/bundle-watch/reims-graphics.bundle \
+          gpu/bundle-mac/reims-graphics.bundle
+        ls -l build/ios
+    - uses: actions/upload-artifact@v7
+      with:
+        name: ios
+        path: build/ios/
+        retention-days: 1
+        if-no-files-found: error
