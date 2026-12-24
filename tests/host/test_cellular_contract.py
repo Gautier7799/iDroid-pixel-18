@@ -57,6 +57,19 @@ class CellularContractTest(unittest.TestCase):
         self.assertIn("cellular::init()", MAIN)
         self.assertLess(MAIN.index("battery::init()"), MAIN.index("cellular::init()"))
 
+    def test_the_sender_writes_the_layout_the_kernel_reads(self):
+        link = (ROOT / "app/src/dev/gautier7799/pixdroid/CellularLink.java").read_text()
+        self.assertIn("MAGIC = 0x4c434449", link)
+        self.assertIn("ByteBuffer.allocate(4 + SIMS * (3 + CellularMapping.CARRIER_BYTES))", link,
+                      "the record is not the magic and two SIMs of the kernel's size")
+        self.assertIn("b.put((byte) status).put((byte) sim.bars)", link)
+        self.assertIn("CellularMapping.carrier(sim.carrier)", link)
+        self.assertIn("BatteryLink.post(app, b.array())", link,
+                      "the record does not leave over the link the kernel reads")
+        activity = (ROOT / "app/src/dev/gautier7799/pixdroid/MainActivity.java").read_text()
+        self.assertIn("CellularLink.start(this)", activity)
+        self.assertIn("CellularLink.stop()", activity)
+
     def test_the_kernel_builds_the_new_source(self):
         self.assertIn("kernel/cellular.cpp", CMAKE)
 
