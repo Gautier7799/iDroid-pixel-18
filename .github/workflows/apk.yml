@@ -394,6 +394,26 @@ jobs:
           fi
           python3 scripts/check-apk-signature.py --apk "out/$NAME.apk" --expect "$EXPECTED"
 
+      # Android refuses a downgrade, and its message for that is the same one it gives an APK
+      # with no library for the phone: a person cannot tell them apart. This says which it is,
+      # and puts the versionCode in the run's summary, so a release can be compared with what a
+      # phone already has before anyone installs it.
+      - name: Upgrade
+        run: |
+          CODE=$(sed -n 's/^build-apk.sh: version .* (\([0-9]*\))$/\1/p' build/apk.log | tail -1)
+          FLOOR=""
+          if [ "$(git rev-list --count HEAD)" -le 1 ]; then
+            echo "::warning::shallow clone: no tags to compare with, the downgrade check is skipped"
+          else
+            FLOOR=0
+            for tag in $(git tag --list 'v*'); do
+              n=$(git rev-list --count "$tag" 2>/dev/null || echo 0)
+              [ "$n" -gt "$FLOOR" ] && FLOOR="$n"
+            done
+          fi
+          python3 scripts/check-apk-upgrade.py --apk "out/$NAME.apk" --expect-code "${CODE:-0}" \
+            ${FLOOR:+--over "$FLOOR"} --abi arm64-v8a --device-sdk 37
+
       - name: GPU in the package
         run: python3 scripts/check-apk-gpu.py --apk "out/$NAME.apk" --expect gpu
       - name: Android HID tests
