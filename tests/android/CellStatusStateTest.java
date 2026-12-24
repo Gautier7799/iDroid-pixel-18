@@ -329,6 +329,17 @@ public final class CellStatusStateTest {
         check("208".equals(simFallback.mcc) && "20".equals(simFallback.mnc),
                 "home SIM MCC/MNC must remain 208/20");
 
+        // A ready SIM with no name from Android has no name: nothing invents "Carrier", which
+        // would show a network the radio never reported.
+        poll.simOperator = "";
+        poll.simOperatorName = "";
+        poll.netOperator = "";
+        poll.netOperatorName = "";
+        st.onServiceState(1, gen, CellStatusState.SERVICE_IN_SERVICE, true, "", "", "");
+        CellStatusState.Snapshot unnamed = st.buildSnapshot(poll);
+        check(unnamed.carrierName.isEmpty(),
+                "carrierName must stay empty when Android reports none, got \"" + unnamed.carrierName + "\"");
+
         // When simOperator is absent, home SIM MCC/MNC stays empty rather than borrowing visited network.
         poll.simOperator = "";
         poll.netOperator = "310410";
