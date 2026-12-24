@@ -303,9 +303,11 @@ final class CellStatusState {
         String servingMcc = servingNumeric.length() >= 3 ? servingNumeric.substring(0, 3) : "";
         String servingMnc = servingNumeric.length() > 3 ? servingNumeric.substring(3) : "";
 
+        // No invented operator. A ready SIM with no name from Android leaves this empty, and the
+        // guest shows no service rather than a carrier nobody reported: Android is the only
+        // source of what the radio knows.
         String carrierName = !operatorAlpha.isEmpty() ? operatorAlpha
                 : (!netOpName.isEmpty() ? netOpName : simOpName);
-        if (carrierName.isEmpty() && simReady) carrierName = "Carrier";
 
         int liveNetType = networkType != NETWORK_TYPE_UNKNOWN ? networkType : poll.polledNetworkType;
         int liveOverride = overrideNetworkType;
