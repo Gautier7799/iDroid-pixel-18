@@ -16,7 +16,7 @@ trap 'rm -f "$DAEMON_TMP"' EXIT
 
 xcrun -sdk iphoneos clang -arch arm64e -miphoneos-version-min=27.0 -O1 -Wall -Wextra -fobjc-arc \
   -Iguest/telephony \
-  -framework Foundation -framework CoreTelephony \
+  -framework Foundation -framework CoreTelephony -lsqlite3 \
   guest/telephony/idroid-telephonyd.m \
   guest/telephony/ct_xpc_service.m \
   guest/telephony/ct_status_xpc.m \

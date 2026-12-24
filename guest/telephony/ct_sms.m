@@ -21,8 +21,11 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sqlite3.h>
 #include <sys/stat.h>
 #include <unistd.h>
+
+#include "../sms/sms_store.h"
 
 #include "../sms/sms_wire.h"
 #include "protocol.h"
@@ -114,17 +117,39 @@ static id sms_message_centre(void) {
   return ((id (*)(id, SEL))objc_msgSend)(centre, shared);
 }
 
-// 1 when iOS took the message; 0 with the reason in `why` when it did not.
-static int sms_deliver(const idld_sms_record *record, char *why, size_t cap) {
-  (void)record;
-  id centre = sms_message_centre();
-  if (centre == nil) {
-    snprintf(why, cap, "no ct message centre");
+#define IDROID_SMS_STORE_PATH "/var/mobile/Library/SMS/sms.db"
+
+// The store Messages reads, written directly: the one way into iOS that needs no selector of a
+// private interface, because the file and its tables are the interface. 1 when the message is
+// in it (written now, or written by an earlier pass under the same uuid), 0 with the reason in
+// `why` when it is not.
+static int sms_store_deliver(const idld_sms_record *record, char *why, size_t cap) {
+  sqlite3 *db = NULL;
+  if (sqlite3_open_v2(IDROID_SMS_STORE_PATH, &db, SQLITE_OPEN_READWRITE, NULL) != SQLITE_OK) {
+    snprintf(why, cap, "no sms store: %s", db ? sqlite3_errmsg(db) : "cannot open");
+    if (db) sqlite3_close(db);
     return 0;
   }
-  // The centre is there, but no selector of it is known from this tree: naming one would be a
-  // guess at a private interface, and a wrong guess drops the message. The host keeps it.
-  snprintf(why, cap, "no verified path");
+  int written = idld_sms_store_insert(db, record);
+  if (written < 0) snprintf(why, cap, "sms store refused: %s", sqlite3_errmsg(db));
+  sqlite3_close(db);
+  return written >= 0;
+}
+
+// 1 when iOS took the message; 0 with the reason in `why` when it did not.
+static int sms_deliver(const idld_sms_record *record, char *why, size_t cap) {
+  if (sms_store_deliver(record, why, cap)) return 1;
+
+  // The store is not writable: the message centre is the other way in, and no selector of it is
+  // known from this tree. Naming one would be a guess at a private interface, and a wrong guess
+  // drops the message, so the host keeps it and the store's reason is the one reported.
+  id centre = sms_message_centre();
+  if (centre == nil) {
+    char store_why[IDLD_SMS_REASON];
+    snprintf(store_why, sizeof(store_why), "%s", why);
+    snprintf(why, cap, "%s; no ct message centre", store_why);
+    return 0;
+  }
   return 0;
 }
 
