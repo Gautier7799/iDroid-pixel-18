@@ -5,6 +5,11 @@
 // beside it, escaping and all, and tests/android/NotifyRecordTest.java holds the same text: one
 // contract, pinned on both sides of the bridge.
 #define _POSIX_C_SOURCE 200809L
+// mkdtemp is BSD here, not POSIX: asking for _POSIX_C_SOURCE alone puts the iOS SDK's headers
+// at the POSIX level, which does not declare it, while the tests that compile without any define
+// get Darwin's full set and do. Both are asked for, so the file builds here and on glibc.
+#define _DARWIN_C_SOURCE 1
+#define _DEFAULT_SOURCE 1
 
 #include <stdio.h>
 #include <stdlib.h>
