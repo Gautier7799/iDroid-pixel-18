@@ -125,13 +125,20 @@ jobs:
       # The Mac's parts from Codemagic, when GitHub's image had no runner to give: the same
       # scripts, packed the same way (codemagic.yaml), and scripts/fetch-codemagic-ios.py takes an
       # archive only if it is this commit's and carries every part.
+      # A secret cannot be read in a step's if: the workflow fails to parse and no job starts.
+      # It is read in the step, which ends at once when there is none.
       - name: Parts of this commit, from Codemagic
         id: codemagic
-        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && secrets.CODEMAGIC_API_TOKEN != ''
+        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true'
         env:
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           CODEMAGIC_APP_ID: ${{ vars.CODEMAGIC_APP_ID }}
         run: |
+          if [ -z "$CODEMAGIC_API_TOKEN" ]; then
+            echo "no CODEMAGIC_API_TOKEN: Codemagic is not asked"
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if python3 scripts/fetch-codemagic-ios.py --commit "$GITHUB_SHA" --out build/ios; then
             echo "hit=true" >> "$GITHUB_OUTPUT"
           else
