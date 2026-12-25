@@ -84,16 +84,23 @@ class TelephonyBridgesTest(unittest.TestCase):
                              f"{name} and {values.get(value)} share {value}")
             values[value] = name
 
-    def test_the_sms_and_status_domains_have_a_sender(self):
+    def test_every_domain_has_a_frame_the_app_writes(self):
         """A domain the app never writes is a bridge with one side."""
         app = (ROOT / "app/src/dev/gautier7799/pixdroid/TelephonyLink.java").read_text()
         protocol = (GUEST / "protocol.h").read_text()
+        messages = re.findall(r"(IDTL_MSG_\w+)\s*=\s*(0x[0-9A-Fa-f]+)", protocol)
         for name, value in re.findall(r"#define (IDTL_DOMAIN_\w+)\s+(0x[0-9A-Fa-f]+)u", protocol):
             if name in ("IDTL_DOMAIN_MASK", "IDTL_DOMAIN_SESSION"):
                 continue
-            number = int(value, 16) >> 8
-            self.assertIn(f"0x{number:04x}", app.lower() + app,
-                          f"{name} ({value}) has no frame the app writes")
+            short = name.replace("IDTL_DOMAIN_", "")
+            self.assertIn(f"DOMAIN_{short} = {value}", app,
+                          f"{name} ({value}) is not the domain the app registers")
+            in_domain = [(n, v) for n, v in messages
+                         if int(v, 16) & 0xFF00 == int(value, 16)]
+            self.assertTrue(in_domain, f"{name} ({value}) has no frame at all")
+            written = [n for n, v in in_domain
+                       if "MSG_" + n.replace("IDTL_MSG_", "") in app]
+            self.assertTrue(written, f"{name} ({value}) has no frame the app writes")
 
 
 if __name__ == "__main__":
