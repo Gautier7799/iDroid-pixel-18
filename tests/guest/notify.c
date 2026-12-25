@@ -4,17 +4,15 @@
 // guest reads them from. The text below is what NotifyRecord.encode() writes for the fields named
 // beside it, escaping and all, and tests/android/NotifyRecordTest.java holds the same text: one
 // contract, pinned on both sides of the bridge.
+// The temporary directory is tests/guest/tmpdir.h's. mkdtemp is BSD in the iOS SDK and hidden
+// when the headers are asked for POSIX alone, which stopped this file's build (2026-12-25).
 #define _POSIX_C_SOURCE 200809L
-// mkdtemp is BSD here, not POSIX: asking for _POSIX_C_SOURCE alone puts the iOS SDK's headers
-// at the POSIX level, which does not declare it, while the tests that compile without any define
-// get Darwin's full set and do. Both are asked for, so the file builds here and on glibc.
-#define _DARWIN_C_SOURCE 1
-#define _DEFAULT_SOURCE 1
 
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
+#include "tmpdir.h"
 #include "../../guest/notify/notify_in.h"
 #include "../../guest/notify/notify_record.h"
 
@@ -113,7 +111,7 @@ int main(void) {
 
     // The spool: its records, and nothing of what else may be in there.
     char dir[] = "/tmp/idroid-notify-XXXXXX";
-    if (mkdtemp(dir) == NULL) {
+    if (idld_tmpdir(dir) != 0) {
         fprintf(stderr, "notify test failed: no temporary directory\n");
         ++failures;
     } else {
