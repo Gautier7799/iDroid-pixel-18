@@ -438,6 +438,7 @@ public final class MainActivity extends Activity {
         else if (device == Device.MAC) LocationLink.askWifi(this);  // real SSID in macOS Wi-Fi
         if (device.ios()) TelephonyStatusLink.ask(this);  // the SIM and the network, for the guest (asked once)
         if (device.ios()) SmsLink.ask(this);  // text messages between the guest and the phone
+        if (device.ios()) CallLink.ask(this);  // placing a call from the guest's Phone app
         if (device.ios()) {
             homeReady = new HomeReady(this, panel, new GuestShare(this, device.home(this)), () -> {
                 if (orientationLock != null) orientationLock.onHomeReady();
@@ -1341,11 +1342,10 @@ public final class MainActivity extends Activity {
             TelephonyLink.start(this);
             CellStatusMonitor.start(this);
             CellularLink.start(this);  // the SIM cards, as the status bar's overrides (IDCL)
-            // The call's four moments, to logcat until the guest has a channel to read them:
-            // a ringing call, a placed one, an answer, an end. Answering and ending go the
-            // other way, through CallControl (Android Telecom).
-            CallEvents.start(this, (event, number) -> android.util.Log.i("PixdroidCall",
-                    event + (number == null || number.isEmpty() ? "" : " " + number)));
+            // The call's four moments, to the guest and to logcat (CallLink
+            // CallEvents -> IDTL_MSG_CALL_STATE). Placing, answering and ending go the other
+            // way, through CallControl (Android Telecom).
+            CallLink.start(this);
         }
         if (Device.current(this).ios()) SmsLink.start(this);  // the phone's messages, for as long as the guest runs
         // What iOS puts in On My iPhone > Send to Android, in Download/iOS.
@@ -1488,6 +1488,9 @@ public final class MainActivity extends Activity {
         else if (request == SmsLink.REQUEST) {
             SmsLink.permissionResult(this, results);
             SmsLink.start(this);
+        }
+        else if (request == CallLink.REQUEST) {
+            if (Device.current(this).ios()) CallLink.start(this);
         }
         else if (request == LocationLink.REQUEST) {
             if (Device.current(this).ios())

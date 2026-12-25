@@ -47,6 +47,7 @@ final class TelephonyLink {
     static final int DOMAIN_SESSION = 0x0000;
     static final int DOMAIN_STATUS = 0x0100;
     static final int DOMAIN_SMS = 0x0200;
+    static final int DOMAIN_CALL = 0x0300;
 
     // 0x00xx: Session
     static final int MSG_HELLO = 0x0001;
@@ -59,6 +60,13 @@ final class TelephonyLink {
     static final int MSG_SMS_ACK = SmsRecord.ACK;
     static final int MSG_SMS_SYNC = SmsRecord.SYNC;
     static final int MSG_SMS_SYNC_RESULT = SmsRecord.SYNC_RESULT;
+
+    // 0x03xx: Calls (both ways); the payload of each is a JSON object (guest/telephony/protocol.h)
+    static final int MSG_CALL_DIAL = 0x0301;
+    static final int MSG_CALL_ANSWER = 0x0302;
+    static final int MSG_CALL_END = 0x0303;
+    static final int MSG_CALL_RESULT = 0x0304;
+    static final int MSG_CALL_STATE = 0x0305;
 
     // 0x01xx: Cellular status (Host -> Guest)
     static final int MSG_SIM_STATE = 0x0101;

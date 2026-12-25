@@ -24,6 +24,7 @@ extern "C" {
 #define IDTL_DOMAIN_SESSION 0x0000u
 #define IDTL_DOMAIN_STATUS 0x0100u
 #define IDTL_DOMAIN_SMS 0x0200u
+#define IDTL_DOMAIN_CALL 0x0300u
 
 // Length-prefixed frame header on telephony.sock (12 bytes, little-endian).
 // All payloads in v1 are UTF-8 JSON objects.
@@ -63,6 +64,19 @@ enum idtl_msg_type {
   IDTL_MSG_SMS_ACK = 0x0204,          // Either way: queued by the host, or handed to iOS
   IDTL_MSG_SMS_SYNC = 0x0205,         // Guest -> Host: hand me what I missed
   IDTL_MSG_SMS_SYNC_RESULT = 0x0206,  // Host -> Guest: the spool, one message per frame
+
+  // 0x03xx: Calls, both ways. The payloads are UTF-8 JSON. iOS draws the call and Android owns
+  // it, so the guest asks and the host reports: nothing here makes a call on the guest side.
+  //
+  // DIAL: {"uuid":"...","number":"+9627..."}   the number as the guest dialed it
+  // ANSWER, END: {"uuid":"..."}
+  // RESULT: {"uuid":"...","ok":bool,"reason":""|"no-number"|"permission"|"no-sim"|"no-telecom"|"security"}
+  IDTL_MSG_CALL_DIAL = 0x0301,    // Guest -> Host: place this call; uuid names the answer
+  IDTL_MSG_CALL_ANSWER = 0x0302,  // Guest -> Host: answer the ringing call
+  IDTL_MSG_CALL_END = 0x0303,     // Guest -> Host: end the call that is up
+  IDTL_MSG_CALL_RESULT = 0x0304,  // Host -> Guest: the answer to one request
+  // STATE: {"state":"idle"|"ringing"|"offhook"|"answered","number":"...","incoming":bool}
+  IDTL_MSG_CALL_STATE = 0x0305,   // Host -> Guest: the radio as it changes
 };
 
 // Sends a framed message to the Android host over /dev/idroid-telephony.
@@ -115,6 +129,14 @@ void idroid_ct_sms_handle_frame(uint16_t type, uint16_t flags, const uint8_t *pa
 // run has to give before the delivery path can be written against it.
 void idroid_ct_sms_probe(void);
 void idroid_ct_xpc_on_disconnect(void);
+
+// The call domain (IDTL_DOMAIN_CALL): the guest's way into the phone's own calls. True when the
+// frame was written; the answer follows as IDTL_MSG_CALL_RESULT.
+bool idroid_telephony_dial(const char *uuid, const char *number);
+bool idroid_telephony_call_answer(const char *uuid);
+bool idroid_telephony_call_end(const char *uuid);
+void idroid_ct_call_init(void);
+void idroid_ct_call_handle_frame(uint16_t type, uint16_t flags, const uint8_t *payload, uint32_t length);
 void idroid_ct_status_xpc_init(void);
 
 #ifdef __cplusplus
