@@ -12,6 +12,7 @@
 
 #include "../../guest/sms/sms_in.h"
 #include "../../guest/sms/sms_store.h"
+#include "tmpdir.h"
 
 static int failures;
 
@@ -131,7 +132,7 @@ int main(void) {
     // What the app writes, as the app writes it: the reader reads the directory, the store
     // writes what it found.
     char dir[] = "/tmp/idroid-smsstore-XXXXXX";
-    if (mkdtemp(dir) == NULL) {
+    if (idld_tmpdir(dir) != 0) {
         fprintf(stderr, "smsstore test failed: no temporary directory\n");
         ++failures;
     } else {
