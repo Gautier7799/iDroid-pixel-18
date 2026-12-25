@@ -164,7 +164,12 @@ jobs:
   ios-macos:
     needs: ios-kept
     if: needs.ios-kept.outputs.hit != 'true'
-    runs-on: macos-26
+    # macos-26 carries Xcode 26.6, which built these parts on 2026-12-25; no other GitHub-hosted
+    # image does (macos-15 has Xcode 16, too old for -miphoneos-version-min=27.0). When the image
+    # has no capacity - ten attempts were cancelled with an empty runner_name that day - a Mac of
+    # your own answers instead: set the repository variable MACOS_LABEL to its runner's label and
+    # this job asks there, with no change to this file.
+    runs-on: ${{ vars.MACOS_LABEL || 'macos-26' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
