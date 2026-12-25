@@ -87,6 +87,9 @@ static void dispatch_host_frame(uint16_t type, uint16_t flags, const uint8_t *pa
     case IDTL_DOMAIN_SMS:
       idroid_ct_sms_handle_frame(type, flags, payload, length);
       break;
+    case IDTL_DOMAIN_CALL:
+      idroid_ct_call_handle_frame(type, flags, payload, length);
+      break;
     default:
       NSLog(@"idroid-telephonyd: ignoring unknown frame type=0x%04x len=%u", type, length);
       break;
@@ -120,7 +123,7 @@ static void *host_bridge_thread(void *arg) {
       // Announce capabilities and request full host snapshot on every (re)connect.
       idroid_telephony_send_json(
           IDTL_MSG_HELLO,
-          "{\"version\":1,\"capabilities\":[\"status\",\"sms\"]}");
+          "{\"version\":1,\"capabilities\":[\"status\",\"sms\",\"calls\"]}");
       idroid_telephony_send_json(IDTL_MSG_REQUEST_SNAPSHOT, "{}");
       // What arrived while the link was down: the host answers with its spool, one frame each.
       idroid_telephony_send_json(IDTL_MSG_SMS_SYNC, "{}");
@@ -168,6 +171,12 @@ int main(int argc, char **argv) {
     idroid_ct_sms_probe();
     return 0;
   }
+  // What this iOS offers for dialing, printed and done (see ct_call.m).
+  void idroid_ct_call_probe(void);
+  if (argc > 1 && strcmp(argv[1], "-call-probe") == 0) {
+    idroid_ct_call_probe();
+    return 0;
+  }
 
   @autoreleasepool {
     NSLog(@"idroid-telephonyd: starting CoreTelephony cellular status daemon");
@@ -180,6 +189,9 @@ int main(int argc, char **argv) {
 
     // 3. The SMS spool, under the guest's Library, beside the app's own view of it.
     idroid_ct_sms_init();
+
+    // 3b. The call state the phone reports, and the way back to it.
+    idroid_ct_call_init();
 
     // 4. Connect to Android's TelephonyLink over /dev/idroid-telephony.
     pthread_t tid;
