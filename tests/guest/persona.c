@@ -20,6 +20,8 @@
 #include <sys/wait.h>
 #include <unistd.h>
 
+#include "tmpdir.h"
+
 kern_return_t mach_voucher_attr_command(mach_voucher_t, mach_voucher_attr_key_t, mach_voucher_attr_command_t,
                                         mach_voucher_attr_content_t, mach_voucher_attr_content_size_t,
                                         mach_voucher_attr_content_t, mach_voucher_attr_content_size_t*);
@@ -203,7 +205,7 @@ int main(int argc, char** argv) {
     // Canonical subject stability across issue and consume: a symlink retargeted after
     // issuance must keep the token bound to the original canonical path, not the new target.
     char alias_dir[] = "/tmp/sb_alias_XXXXXX";
-    if (mkdtemp(alias_dir) != NULL) {
+    if (idld_tmpdir(alias_dir) == 0) {
       char target_a[256], target_b[256], link_p[256];
       snprintf(target_a, sizeof target_a, "%s/a", alias_dir);
       snprintf(target_b, sizeof target_b, "%s/b", alias_dir);
