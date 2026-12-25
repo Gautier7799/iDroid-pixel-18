@@ -174,7 +174,9 @@ void idroid_ct_sms_probe(void) {
     // choose from instead of guesses.
     int total = objc_getClassList(NULL, 0);
     if (total > 0) {
-      Class *classes = calloc((size_t)total, sizeof(Class));
+      // calloc hands back void *: under ARC a cast to the class list it fills is the way to
+      // say so, and the memory stays ours to free.
+      Class *classes = (__unsafe_unretained Class *)calloc((size_t)total, sizeof(Class));
       if (classes != NULL) {
         total = objc_getClassList(classes, total);
         printf("classes with SMS or Message in the name:\n");
