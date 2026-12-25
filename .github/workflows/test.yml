@@ -289,6 +289,10 @@ jobs:
           java -cp "$PRIV_CP" dev.gautier7799.pixdroid.HostPrivilegeTest
           java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallControlTest
           java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallEventsTest
+          # CallLink is what the guest's Phone app reaches over the socket: compiled here, with
+          # what it names from app/src, so a mistake in it is not found by an APK build alone.
+          javac --release 8 -encoding UTF-8 -Xlint:-options -sourcepath app/src -cp "$PRIV_CP" \
+            -d build/host/call-classes app/src/dev/gautier7799/pixdroid/CallLink.java
 
   build-ikernel:
     needs: plan
