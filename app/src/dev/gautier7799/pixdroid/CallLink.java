@@ -24,7 +24,12 @@ final class CallLink {
     static final int REQUEST = 45;
     private static final String ASKED = "call_asked";
 
+    static final String STATE_IDLE = "idle";
+
     private static Context context;
+    private static volatile String lastState = "";
+    private static volatile String lastNumber = "";
+    private static volatile boolean lastIncoming;
 
     private CallLink() {
     }
@@ -50,6 +55,18 @@ final class CallLink {
             @Override public void onFrame(int type, int flags, byte[] payload) {
                 if (payload == null || payload.length == 0) return;
                 take(type, new String(payload, StandardCharsets.UTF_8));
+            }
+
+            /**
+             * A guest that has just connected knows nothing of a call already up - it missed the
+             * state that said so. What was last reported is sent again, and nothing when the
+             * phone is idle: a state repeated into a call that has ended would be a call the
+             * guest draws and cannot end.
+             */
+            @Override public void onGuestConnected() {
+                String state = lastState;
+                if (state.isEmpty() || STATE_IDLE.equals(state)) return;
+                sendState(state, lastNumber, lastIncoming);
             }
         });
         CallEvents.start(c, new CallEvents.Sink() {
@@ -109,18 +126,26 @@ final class CallLink {
         if (CallEvents.INCOMING.equals(event)) return "ringing";
         if (CallEvents.OUTGOING.equals(event)) return "offhook";
         if (CallEvents.ANSWERED.equals(event)) return "answered";
-        if (CallEvents.DISCONNECTED.equals(event)) return "idle";
+        if (CallEvents.DISCONNECTED.equals(event)) return STATE_IDLE;
         return "";
     }
 
     private static void report(String event, String number) {
         String state = state(event);
         if (state.isEmpty()) return;
+        sendState(state, number == null ? "" : number, CallEvents.INCOMING.equals(event));
+    }
+
+    /** What the phone is doing, kept for a guest that connects later and sent to the one here. */
+    private static void sendState(String state, String number, boolean incoming) {
+        lastState = state;
+        lastNumber = number;
+        lastIncoming = incoming;
         try {
             JSONObject json = new JSONObject();
             json.put("state", state);
-            json.put("number", number == null ? "" : number);
-            json.put("incoming", CallEvents.INCOMING.equals(event));
+            json.put("number", number);
+            json.put("incoming", incoming);
             TelephonyLink.sendJson(TelephonyLink.MSG_CALL_STATE, json);
         } catch (Exception e) {
             Log.w(TAG, "call state not sent: " + e);

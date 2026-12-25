@@ -196,6 +196,22 @@ jobs:
       - name: SurfaceFlinger timestamp tests
         if: needs.plan.outputs.gpu_perf == 'true'
         run: python3 -m unittest discover -s gpu/perf
+      # What the guest's Phone app reaches over the socket, compiled with what it names from
+      # app/src. It is its own step, before anything else can fail, because a mistake here is an
+      # APK that does not build at all: CallLink once missed FrameHandler's abstract
+      # onGuestConnected and only an APK build would have said so.
+      - name: Call channel compiles
+        if: needs.plan.outputs.android == 'true' || needs.plan.outputs.host_py == 'true'
+        run: |
+          ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+          mkdir -p build/host/hidden-classes build/host/call-classes
+          javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d build/host/hidden-classes \
+            $(find app/hidden-api -name '*.java')
+          CP="$ANDROID_JAR:build/host/hidden-classes"
+          for rj in app/libs/runtime/*.jar; do CP="$CP:$rj"; done
+          javac --release 8 -encoding UTF-8 -Xlint:-options -sourcepath app/src -cp "$CP" \
+            -d build/host/call-classes app/src/dev/gautier7799/pixdroid/CallLink.java
+
       - name: Host Python tests
         if: needs.plan.outputs.host_py == 'true'
         run: python3 -m unittest discover -s tests/host -p 'test_*.py'
@@ -289,10 +305,6 @@ jobs:
           java -cp "$PRIV_CP" dev.gautier7799.pixdroid.HostPrivilegeTest
           java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallControlTest
           java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallEventsTest
-          # CallLink is what the guest's Phone app reaches over the socket: compiled here, with
-          # what it names from app/src, so a mistake in it is not found by an APK build alone.
-          javac --release 8 -encoding UTF-8 -Xlint:-options -sourcepath app/src -cp "$PRIV_CP" \
-            -d build/host/call-classes app/src/dev/gautier7799/pixdroid/CallLink.java
 
   build-ikernel:
     needs: plan
