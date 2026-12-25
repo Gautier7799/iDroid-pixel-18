@@ -19,12 +19,32 @@ static char gCallState[16] = "idle";
 static char gCallNumber[64];
 static char gCallReason[32];
 
+// Which of the dial entry points this image actually exports, asked once where the daemon
+// starts: the log line is the evidence the Phone-app hook is written against, without anyone
+// having to run a command on the phone.
+static void log_dial_symbols(void) {
+  static const char *names[] = {"CTCallDial", "CTCallDialWithID", "CTCALLDialWithID"};
+  void *handle = dlopen("/System/Library/Frameworks/CoreTelephony.framework/CoreTelephony", RTLD_LAZY);
+  if (handle == NULL) handle = dlopen("CoreTelephony", RTLD_LAZY);
+  char found[96] = "";
+  for (size_t i = 0; i < sizeof(names) / sizeof(names[0]); ++i) {
+    if (handle != NULL && dlsym(handle, names[i]) != NULL) {
+      if (found[0] != '\0') strlcat(found, ",", sizeof(found));
+      strlcat(found, names[i], sizeof(found));
+    }
+  }
+  NSLog(@"idroid-call: CoreTelephony %s; dial symbols: %s", handle ? "opened" : "not opened",
+        found[0] != '\0' ? found : "none");
+  if (handle) dlclose(handle);
+}
+
 void idroid_ct_call_init(void) {
   pthread_mutex_lock(&gCallLock);
   strlcpy(gCallState, "idle", sizeof(gCallState));
   gCallNumber[0] = '\0';
   gCallReason[0] = '\0';
   pthread_mutex_unlock(&gCallLock);
+  log_dial_symbols();
 }
 
 // The number and the uuid go into JSON: a quote or a backslash in either must not end the string.
