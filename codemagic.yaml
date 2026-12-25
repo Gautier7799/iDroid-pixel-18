@@ -17,7 +17,9 @@ workflows:
         RVG_COMMITTED_METALLIBS: 1
         # What apk.yml asks of a Mac: Xcode 26.2 through 26.6 and the iOS 26.5 SDK.
         XCODE_VERSION: "26.6"
-      xcode: 26.6
+      # The image's newest Xcode, whose version is checked before anything is compiled: naming
+      # 26.6 here would fail the build outright on an image that has not got that exact version.
+      xcode: latest
     triggering:
       events:
         - push
@@ -86,10 +88,3 @@ workflows:
       - build/ios/ios.tar
       - build/ios/ios.tar.sha256
       - build/ios/ios.tar.commit
-    publishing:
-      email:
-        recipients:
-          - gautier7799@users.noreply.github.com
-        notify:
-          success: false
-          failure: false
