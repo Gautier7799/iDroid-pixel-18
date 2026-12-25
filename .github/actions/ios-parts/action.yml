@@ -62,7 +62,7 @@ runs:
       run: |
         mkdir -p build/ios
         tar -cf build/ios/ios.tar -C build camera guest-airplay guest-audio guest-audio-mac guest-gamepad guest-installer guest-dns \
-          guest-location guest-telephony \
+          guest-location guest-telephony guest-cellular \
           gpu/bundle/reims-graphics.bundle gpu/bundle-watch/reims-graphics.bundle \
           gpu/bundle-mac/reims-graphics.bundle
         ls -l build/ios
