@@ -134,7 +134,7 @@ jobs:
                 host=true ;;
               app/*|tests/android/*|scripts/*.py|tests/host/test_*.py)
                 android=true ;;
-              scripts/install-ipa.sh|scripts/ipa-preflight.py|tools/panel.py)
+              scripts/install-ipa.sh|scripts/ipa-preflight.py|tools/panel.py|scripts/fetch-codemagic-ios.py|codemagic.yaml)
                 host_py=true ;;
               gpu/perf/*)
                 gpu_perf=true ;;
