@@ -1,13 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-// mkdtemp is POSIX.1-2008, and the iOS SDK declares it only when the headers are asked for
-// more than ISO C. Without this the guest build stops at the first mkdtemp (2026-12-24).
+// The temporary directory is tests/guest/tmpdir.h's. mkdtemp is BSD in the iOS SDK and hidden
+// when the headers are asked for POSIX alone, which stopped this file's build (2026-12-24).
 #define _POSIX_C_SOURCE 200809L
-// mkdtemp is BSD here, not POSIX: asking for _POSIX_C_SOURCE alone puts the iOS SDK's headers
-// at the POSIX level, which does not declare it, while the tests that compile without any define
-// get Darwin's full set and do. Both are asked for, so the file builds here and on glibc.
-#define _DARWIN_C_SOURCE 1
-#define _DEFAULT_SOURCE 1
 
 // sms-v1 as the guest reads it: a message the phone received, the answer to one the guest asked
 // to send, and what the app writes when Android gave nothing. The writer is SmsRecord.java.
@@ -15,6 +10,7 @@
 #include <stdlib.h>
 #include <string.h>
 
+#include "tmpdir.h"
 #include "../../guest/sms/sms_in.h"
 #include "../../guest/sms/sms_record.h"
 #include "../../guest/sms/sms_wire.h"
@@ -138,7 +134,7 @@ int main(void) {
     // What sms-in/ holds: its records, in the order the directory gives them, and nothing of
     // what else may be in there.
     char dir[] = "/tmp/idroid-sms-XXXXXX";
-    if (mkdtemp(dir) == NULL) {
+    if (idld_tmpdir(dir) != 0) {
         fprintf(stderr, "sms test failed: no temporary directory\n");
         ++failures;
     } else {
