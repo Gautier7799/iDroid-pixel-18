@@ -78,7 +78,7 @@ jobs:
       actions: read
     outputs:
       key: ${{ steps.key.outputs.key }}
-      hit: ${{ steps.kept.outputs.cache-hit || steps.parts.outputs.hit }}
+      hit: ${{ steps.verify.outputs.hit }}
     steps:
       - uses: actions/checkout@v7
       # git's own list of those files (path, mode, content), so that a renamed source is another
@@ -88,7 +88,10 @@ jobs:
           # guest/sms is not here: no script of the ios job compiles it, and its headers reach
           # only tests/guest/sms.c, which test.yml keys on. A header changed there rebuilt
           # every Mac part of the APK for nothing (2026-12-23).
-          INPUTS=$(git ls-files -s -- guest ':(exclude)guest/sms' site/idroid-logo.svg scripts/build-camera.sh scripts/build-airplay.sh \
+          # .github/actions/ios-parts/action.yml decides what goes into ios.tar: a part named
+          # there but not packed (guest-cellular, 2026-12-25) leaves a cache that looks whole.
+          INPUTS=$(git ls-files -s -- guest ':(exclude)guest/sms' .github/actions/ios-parts/action.yml \
+            site/idroid-logo.svg scripts/build-camera.sh scripts/build-airplay.sh \
             scripts/build-audio.sh scripts/build-gamepad.sh scripts/build-installer.sh scripts/build-dns.sh \
             scripts/build-location.sh scripts/build-telephony.sh scripts/build-cellular.sh \
             scripts/test-ftvc.sh tests/host/FtvcEncoderTest.m tests/host/ftvctimingtest.c \
@@ -119,6 +122,25 @@ jobs:
             fi
           done
           echo "hit=false" >> "$GITHUB_OUTPUT"
+      # A part the build needs and the archive does not carry is not a hit: the cached archive
+      # made one run fail on an APK it had already produced, and a cache hit that repeats it
+      # costs the same run twice.
+      - name: The archive carries every part
+        id: verify
+        run: |
+          if [ "${{ steps.kept.outputs.cache-hit }}" != "true" ] && [ "${{ steps.parts.outputs.hit }}" != "true" ]; then
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for part in camera guest-airplay guest-audio guest-installer guest-dns guest-location guest-telephony guest-cellular; do
+            if ! tar -tf build/ios/ios.tar | grep -q "^$part/"; then
+              echo "::warning::ios.tar carries no $part: the parts are built again"
+              rm -rf build/ios
+              echo "hit=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "hit=true" >> "$GITHUB_OUTPUT"
 
   # xcode-27, not macos-26: every ios job asked for macos-26 waited fifteen minutes with no
   # runner and was cancelled - thirteen runs in a row on 2026-12-24 - while the guest's programs
@@ -310,13 +332,14 @@ jobs:
           name: ios
           path: build/ios
       - uses: actions/cache/save@v6
-        if: steps.kept.outputs.cache-hit != 'true'
+        if: steps.kept.outputs.cache-hit != 'true' && steps.verify.outputs.hit == 'true'
         with:
           path: build/ios
           key: ${{ needs.ios-kept.outputs.key }}
       - name: Camera provider, mirroring encoder, speaker driver, IPA installer, DNS bridge and Metal bundles (from ios)
         run: |
           tar -xf build/ios/ios.tar -C build
+          test -f build/guest-cellular/idroid-cellular
           tar -tf build/ios/ios.tar | cut -d/ -f1-3 | sort -u
 
       - name: GPU library
