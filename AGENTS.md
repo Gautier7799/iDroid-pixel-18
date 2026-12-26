@@ -200,3 +200,39 @@ them before touching anything. Where they conflict with a generic instruction, t
 
 `/data/data/dev.gautier7799.pixdroid/files/root` and the firmware inside it. Nothing here may ask
 the user to download or prepare firmware again, and no install step may clear app data.
+
+## PixeliDroid 18: the roadmap (phases, in this order)
+
+The owner's order is binding. A phase starts only when the phase before it is done and its exit
+condition is met with evidence - a green build is not evidence.
+
+**Phase 0 - state.** Inventory the repository (branches, pull requests, recent commits), name the
+branch that carries the newest work, record HEAD and anything uncommitted, keep this file current,
+and compare against `tiann/iDroid` at its head (never from memory of an older look).
+
+**Phase 1 - real calls.** The path
+`PixeliDroid UI -> CoreTelephony -> IPC -> idroid-telephonyd -> CallLink -> TelecomManager.placeCall`
+and the state coming back. Outgoing, incoming shown in the UI, answer, end, the state moving at
+once, refusals and drops handled, no duplicate request and no stale call left drawn. Tests must
+show the request crossing from the guest UI to Android Telecom and the result coming back.
+Exit: proven end to end, no channel broken.
+
+**Phase 2 - cellular and SIM bridge.** Port what applies of upstream `1a104c87`: permission
+lifecycle, registration failures logged, state cleared when a service is missing. Exit: state
+survives service stop/start, permission grant and revoke, airplane mode, no SIM.
+
+**Phase 3 - IPC contracts and service lifecycle.** Port what applies of upstream `ac9c4bb4` (one
+registry of link numbers), `09f6fa58` (unknown records passed over safely), `b351f748` (watch
+lifecycle). Exit: protocol tests and lifecycle tests pass, no duplicate owner of one state.
+
+**Phase 4 - camera.** Only after 1-3 and with the owner's agreement: preview queue, newest frame
+kept, flash stills/video, auto-exposure data, ported from upstream where compatible with Camera2
+on the Pixel 8. Exit: camera tests pass on the device.
+
+**Phase 5 - performance and compatibility.** Only after 4: app open time, ADPF and core placement,
+readahead, GPU and memory release, touch and IPC latency - each measured on the Pixel 8 before it
+is kept.
+
+**Phase 6 - build and hand over.** Project tests, a full APK, the iOS and guest parts built, the
+same signing certificate, a higher versionCode, the upgrade check, no app data or firmware lost,
+the real artifact link and its SHA-256, and the test results as they are - failures included.
