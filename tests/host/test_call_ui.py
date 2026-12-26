@@ -24,9 +24,10 @@ class CallUi(unittest.TestCase):
         self.assertIn("CallControl.dial(activity", ui)
         self.assertIn("CallControl.answer(activity)", ui)
         self.assertIn("CallControl.hangUp(activity)", ui)
-        # Nothing here places a call itself.
-        self.assertNotIn("Intent(", ui)
+        # Nothing here places a call itself: the only Intent is the way to the app's settings.
         self.assertNotIn("ACTION_CALL", ui)
+        self.assertNotIn("ACTION_DIAL", ui)
+        self.assertIn("Settings.ACTION_APPLICATION_DETAILS_SETTINGS", ui)
         # The wording of a refusal stays with the refusal it names.
         self.assertNotIn("static String reason(", ui)
         self.assertIn("CallControl.reason(", ui)
@@ -45,6 +46,19 @@ class CallUi(unittest.TestCase):
             self.assertIn("Manifest.permission." + permission, link)
         # The radio is silent without it, so an incoming call would never be drawn.
         self.assertIn("static boolean listening(Context c)", link)
+
+    def test_a_refused_permission_is_offered_again_and_then_found_in_settings(self):
+        ui = (APP / "CallUi.java").read_text()
+        link = (APP / "CallLink.java").read_text()
+        self.assertIn("CallLink.canAsk(activity)", ui)
+        self.assertIn("CallLink.ask(activity)", ui)
+        self.assertIn("static boolean canAsk(Activity a)", link)
+
+    def test_a_call_that_never_starts_is_said_out_loud(self):
+        ui = (APP / "CallUi.java").read_text()
+        self.assertIn("notStarted", ui)
+        self.assertIn("PhoneAccount", ui)
+        self.assertIn("main.removeCallbacks(notStarted)", ui)
 
     def test_a_new_listener_hears_where_the_phone_already_is(self):
         link = (APP / "CallLink.java").read_text()
