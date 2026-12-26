@@ -33,6 +33,9 @@
 # installer's headers that one of them includes, the scripts that build and compare them,
 # and XCODE_VERSION. `guest-kept` looks for it on a Linux runner, and where it is there (most
 # changes touch none of that) `guest-build` is skipped and `guest` takes the kept programs.
+# A Mac that never comes is what the cache cannot cover: a job no runner picks up is cancelled
+# at fifteen minutes, so the first build after a change of those sources has two more attempts
+# (guest-build-retry, guest-build-retry-2) before the run gives up.
 #
 # When kernel sources change, `guest` also compares this ikernel with the one of the base (a
 # pull request's target branch; the commit before, on main) by the guest's timings of its
@@ -52,10 +55,18 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: read
+  # The guest programs are kept in one release, an asset per key (guest-kept): a branch that
+  # needs none of them written writes nothing, and the step that would is best effort.
+  contents: write
 
 env:
   NDK_VERSION: 29.0.14206865
+  # Upstream's image, and the one the records and the SDK come from: macOS 27 and Xcode 27.2
+  # (the xcode-27 label, listed for public repositories in GitHub's hosted-runner table). The
+  # macos-26 image's Xcode 26.6 carries the iOS 26.5 SDK, which has neither the iOS 27 calls
+  # the guest tests make (pipe2, dup3, O_CLOFORK) nor a kernel that answers what
+  # tests/abi/expected was recorded on - necp's descriptor flags and tcp's negative linger
+  # differ, and both stopped this job on 2026-12-16.
   XCODE_VERSION: "27.2"
   IPSW_URL: https://updates.cdn-apple.com/2026FallFCS/c88fcdd7-5c0b-4f57-81f3-42fc081327fc/iPhone14,7_27.2.1_24B156_Restore.ipsw
 
@@ -72,6 +83,7 @@ jobs:
       android: ${{ steps.filter.outputs.android }}
       bash32: ${{ steps.filter.outputs.bash32 }}
       gpu_perf: ${{ steps.filter.outputs.gpu_perf }}
+      host_py: ${{ steps.filter.outputs.host_py }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -79,7 +91,7 @@ jobs:
       - id: filter
         run: |
           all() {
-            for k in guest bench host fwprep scripts android bash32 gpu_perf; do
+            for k in guest bench host fwprep scripts android bash32 gpu_perf host_py; do
               echo "$k=true" >> "$GITHUB_OUTPUT"
             done
             echo "plan: all jobs enabled ($1)"
@@ -96,39 +108,56 @@ jobs:
             all "empty diff"
           fi
           guest=false; bench=false; host=false; fwprep=false
-          scripts=false; android=false; bash32=false; gpu_perf=false
+          scripts=false; android=false; bash32=false; gpu_perf=false; host_py=false
           while IFS= read -r f; do
             case "$f" in
               .github/workflows/test.yml) all "workflow changed" ;;
-              kernel/*|CMakeLists.txt|scripts/build.sh)
+              kernel/*|guest/installer/adhoc_sign.h|CMakeLists.txt|scripts/build.sh)
                 guest=true; bench=true; host=true ;;
-              scripts/bench-compare.py|tests/guest/bench.c)
+              scripts/bench-compare.py)
+                guest=true; bench=true; host_py=true ;;
+              tests/guest/bench.c)
                 guest=true; bench=true ;;
               tools/fwprep/*|scripts/build-fwprep.sh)
                 fwprep=true; guest=true ;;
-              tests/guest/*|tests/abi/*|guest/panel/*|scripts/build-guest.sh|scripts/test-guest.sh|scripts/test-abi.sh|scripts/abi-compare.py|scripts/run.sh|scripts/prepare-data.sh)
+              tests/guest/*|tests/abi/*|guest/panel/*|guest/location/host-fix.h|scripts/build-guest.sh|scripts/test-guest.sh|scripts/test-abi.sh|scripts/abi-compare.py|scripts/run.sh|scripts/prepare-data.sh)
                 guest=true ;;
               scripts/device.sh|guest/installer/*)
                 guest=true; host=true ;;
               tests/host/*Test.java)
                 android=true ;;
+              tests/host/test_*.py)
+                host_py=true ;;
+              app/jni/*)
+                android=true; host_py=true ;;
               tests/host/*|scripts/test-host.sh|scripts/triage-log.sh|gpu/host/*)
                 host=true ;;
-              app/*|tests/android/*|scripts/check-translations.py)
+              app/*|tests/android/*|scripts/*.py|tests/host/test_*.py)
                 android=true ;;
+              scripts/install-ipa.sh|scripts/ipa-preflight.py|tools/panel.py|scripts/fetch-codemagic-ios.py|codemagic.yaml)
+                host_py=true ;;
               gpu/perf/*)
                 gpu_perf=true ;;
               .github/scripts/*)
                 scripts=true ;;
             esac
+            # Host Python fixtures also exercise sources that need another job above.
             case "$f" in
-              scripts/*.sh|gpu/*.sh) bash32=true ;;
+              app/src/dev/gautier7799/pixdroid/BluetoothInquiry.java|app/src/dev/gautier7799/pixdroid/BluetoothDiscovery.java|\
+              app/src/dev/gautier7799/pixdroid/CarPlay.java|app/src/dev/gautier7799/pixdroid/CarPlayRoute.java|\
+              app/src/dev/gautier7799/pixdroid/Gpu.java|app/src/dev/gautier7799/pixdroid/NetworkLink.java|app/src/dev/gautier7799/pixdroid/PanelView.java|\
+              app/src/dev/gautier7799/pixdroid/WifiLink.java|fw/isa_census.py|gpu/host/*|guest/dns/idroid-dns.c|kernel/*|\
+              tests/host/queuewaiterstest.cpp|tests/host/surfacewritestest.cpp)
+                host_py=true ;;
+            esac
+            case "$f" in
+              scripts/*.sh|gpu/*.sh|docker/*.sh) bash32=true ;;
             esac
           done <<< "$FILES"
           echo "plan: changed files:"
           echo "$FILES" | sed 's/^/  /'
           echo "plan: jobs:"
-          for k in guest bench host fwprep scripts android bash32 gpu_perf; do
+          for k in guest bench host fwprep scripts android bash32 gpu_perf host_py; do
             eval "v=\$$k"
             echo "$k=$v" >> "$GITHUB_OUTPUT"
             echo "  $k=$v"
@@ -140,6 +169,7 @@ jobs:
       needs.plan.outputs.android == 'true'
       || needs.plan.outputs.bash32 == 'true'
       || needs.plan.outputs.gpu_perf == 'true'
+      || needs.plan.outputs.host_py == 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -149,6 +179,11 @@ jobs:
         run: |
           python3 tests/android/test_translations.py
           python3 scripts/check-translations.py
+          python3 tests/host/test_check_apk_gpu.py
+          python3 tests/host/test_check_apk_signature.py
+          python3 tests/host/test_check_signing_key.py
+          python3 tests/host/test_make_signing_key.py
+          python3 tests/host/test_gpu_bundle_provenance.py
       # The scripts also run under macOS's /bin/bash, 3.2 (the APK workflow, a developer's Mac),
       # which does not read everything a newer bash does (a case inside a command substitution).
       - name: Scripts as bash 3.2 reads them
@@ -156,50 +191,129 @@ jobs:
         run: |
           docker run --rm -v "$PWD":/r:ro bash:3.2 bash -c '
             status=0
-            for f in $(find /r/scripts /r/gpu -name "*.sh"); do bash -n "$f" || status=1; done
+            for f in $(find /r/scripts /r/gpu /r/docker -name "*.sh"); do bash -n "$f" || status=1; done
             exit $status'
       - name: SurfaceFlinger timestamp tests
         if: needs.plan.outputs.gpu_perf == 'true'
         run: python3 -m unittest discover -s gpu/perf
+      # What the guest's Phone app reaches over the socket, compiled with what it names from
+      # app/src. It is its own step, before anything else can fail, because a mistake here is an
+      # APK that does not build at all: CallLink once missed FrameHandler's abstract
+      # onGuestConnected and only an APK build would have said so.
+      - name: Call channel compiles
+        if: needs.plan.outputs.android == 'true' || needs.plan.outputs.host_py == 'true'
+        run: |
+          ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+          mkdir -p build/host/hidden-classes build/host/call-classes build/host/rstub-classes
+          javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d build/host/hidden-classes \
+            $(find app/hidden-api -name '*.java')
+          # MainActivity names R.*, and the call chain reaches it through Device: the stand-in is
+          # what lets this step compile the channel instead of stopping at a resource.
+          python3 scripts/r-stub.py --out build/host/rstub/$(echo app/src/dev/gautier7799/pixdroid | sed 's#app/src/##')/R.java >/dev/null
+          javac --release 8 -encoding UTF-8 -Xlint:-options -d build/host/rstub-classes \
+            build/host/rstub/dev/gautier7799/pixdroid/R.java
+          CP="$ANDROID_JAR:build/host/hidden-classes:build/host/rstub-classes"
+          for rj in app/libs/runtime/*.jar; do CP="$CP:$rj"; done
+          javac --release 8 -encoding UTF-8 -Xlint:-options -sourcepath app/src -cp "$CP" \
+            -d build/host/call-classes \
+            app/src/dev/gautier7799/pixdroid/CallLink.java \
+            app/src/dev/gautier7799/pixdroid/CallUi.java
+
+      - name: Host Python tests
+        if: needs.plan.outputs.host_py == 'true'
+        run: python3 -m unittest discover -s tests/host -p 'test_*.py'
       - name: Java unit tests
         if: needs.plan.outputs.android == 'true'
         run: |
           mkdir -p build/host/java-classes
-          javac --release 8 -Xlint:all -Xlint:-options -d build/host/java-classes \
-            app/src/dev/idroid/panel/PhoneDisplay.java tests/android/PhoneDisplayTest.java \
-            app/src/dev/idroid/panel/PosterCache.java tests/android/PosterCacheTest.java \
-            app/src/dev/idroid/panel/MacDesktop.java tests/android/MacDesktopTest.java \
-            app/src/dev/idroid/panel/ScrollPacing.java tests/android/ScrollPacingTest.java \
-            app/src/dev/idroid/panel/MacKeyMap.java tests/android/MacKeyMapTest.java \
-            app/src/dev/idroid/panel/ExternalTrackpad.java tests/android/ExternalTrackpadTest.java \
-            app/src/dev/idroid/panel/AvcProtocol.java tests/android/AvcProtocolTest.java \
-            app/src/dev/idroid/panel/TorchLinkState.java tests/host/TorchLinkTest.java \
-            app/src/dev/idroid/panel/FirmwareChunkLog.java tests/host/FirmwareChunkLogTest.java \
-            app/src/dev/idroid/panel/IpaPayload.java app/src/dev/idroid/panel/IpaSpace.java \
+          javac --release 8 -encoding UTF-8 -Xlint:all -Xlint:-options -d build/host/java-classes \
+            app/src/dev/gautier7799/pixdroid/PhoneDisplay.java tests/android/PhoneDisplayTest.java \
+            app/src/dev/gautier7799/pixdroid/RealPath.java \
+            app/src/dev/gautier7799/pixdroid/SileoBootstrap.java app/src/dev/gautier7799/pixdroid/SileoDownload.java \
+            tests/host/SileoBootstrapTest.java \
+            app/src/dev/gautier7799/pixdroid/PosterCache.java tests/android/PosterCacheTest.java \
+            app/src/dev/gautier7799/pixdroid/IconCache.java tests/android/IconCacheTest.java \
+            app/src/dev/gautier7799/pixdroid/MacDesktop.java tests/android/MacDesktopTest.java \
+            app/src/dev/gautier7799/pixdroid/ScrollPacing.java tests/android/ScrollPacingTest.java \
+            app/src/dev/gautier7799/pixdroid/MacKeyMap.java tests/android/MacKeyMapTest.java \
+            tests/host/MacKeyMapCharTest.java \
+            app/src/dev/gautier7799/pixdroid/ExternalTrackpad.java tests/android/ExternalTrackpadTest.java \
+            app/src/dev/gautier7799/pixdroid/AvcProtocol.java tests/android/AvcProtocolTest.java \
+            app/src/dev/gautier7799/pixdroid/BluetoothDiscovery.java tests/android/BluetoothDiscoveryTest.java \
+            app/src/dev/gautier7799/pixdroid/BluetoothAttributes.java tests/android/BluetoothAttributesTest.java \
+            app/src/dev/gautier7799/pixdroid/BluetoothSbc.java app/src/dev/gautier7799/pixdroid/BluetoothSink.java \
+            app/src/dev/gautier7799/pixdroid/BluetoothRfcomm.java app/src/dev/gautier7799/pixdroid/BluetoothRfcommClient.java \
+            tests/android/BluetoothSinkTest.java \
+            app/src/dev/gautier7799/pixdroid/CarPlayRoute.java app/src/dev/gautier7799/pixdroid/BluetoothHandoff.java tests/android/BluetoothHandoffTest.java \
+            app/src/dev/gautier7799/pixdroid/TorchLinkState.java tests/host/TorchLinkTest.java \
+            app/src/dev/gautier7799/pixdroid/FirmwareChunkLog.java tests/host/FirmwareChunkLogTest.java \
+            app/src/dev/gautier7799/pixdroid/FirmwareConnections.java tests/host/FirmwareConnectionsTest.java \
+            app/src/dev/gautier7799/pixdroid/IpaPayload.java app/src/dev/gautier7799/pixdroid/IpaSpace.java \
             tests/host/IpaSpaceTest.java tests/host/IpaPayloadTest.java \
-            app/src/dev/idroid/panel/InstallJobs.java tests/host/InstallJobsTest.java \
-            app/src/dev/idroid/panel/MotionAxes.java tests/host/MotionAxesTest.java \
-            app/src/dev/idroid/panel/BundleAssets.java tests/host/BundleAssetsTest.java \
-            app/src/dev/idroid/panel/FirmwareRange.java tests/host/FirmwareRangeTest.java \
-            app/src/dev/idroid/panel/PanelOutbox.java tests/host/PanelOutboxTest.java \
-            app/src/dev/idroid/panel/OrientationLockSyncState.java tests/host/OrientationLockSyncTest.java \
-            app/src/dev/idroid/panel/IosFileTree.java tests/host/IosFileTreeTest.java \
-            app/src/dev/idroid/panel/FirmwareStaging.java tests/host/FirmwareStagingTest.java \
-            app/src/dev/idroid/panel/AppCrashes.java tests/android/AppCrashesTest.java \
-            app/src/dev/idroid/panel/BootStats.java tests/android/BootStatsTest.java \
-            app/src/dev/idroid/panel/CameraYuv.java tests/android/CameraYuvTest.java \
-            app/src/dev/idroid/panel/ExitSummary.java tests/android/ExitSummaryTest.java \
-            app/src/dev/idroid/panel/HapticDetector.java tests/android/HapticDetectorTest.java \
-            app/src/dev/idroid/panel/NetworkReport.java tests/android/NetworkReportTest.java \
-            app/src/dev/idroid/panel/NetworkSummary.java tests/host/NetworkSummaryTest.java
-          for cls in PhoneDisplayTest PosterCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
-                     ExternalTrackpadTest AvcProtocolTest TorchLinkTest FirmwareChunkLogTest IpaSpaceTest IpaPayloadTest \
-                     InstallJobsTest MotionAxesTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest \
-                     OrientationLockSyncTest IosFileTreeTest FirmwareStagingTest AppCrashesTest \
-                     BootStatsTest CameraYuvTest ExitSummaryTest HapticDetectorTest NetworkReportTest \
-                     NetworkSummaryTest; do
-            java -cp build/host/java-classes "dev.idroid.panel.$cls"
+            app/src/dev/gautier7799/pixdroid/GuestPaths.java \
+            app/src/dev/gautier7799/pixdroid/InstallJobs.java tests/host/InstallJobsTest.java \
+            app/src/dev/gautier7799/pixdroid/MotionAxes.java tests/host/MotionAxesTest.java \
+            app/src/dev/gautier7799/pixdroid/BundleAssets.java tests/host/BundleAssetsTest.java \
+            app/src/dev/gautier7799/pixdroid/FirmwareRange.java tests/host/FirmwareRangeTest.java \
+            app/src/dev/gautier7799/pixdroid/PanelOutbox.java tests/host/PanelOutboxTest.java \
+            app/src/dev/gautier7799/pixdroid/PanelOutput.java tests/host/PanelOutputTest.java \
+            app/src/dev/gautier7799/pixdroid/VolumeKeys.java tests/android/VolumeKeysTest.java \
+            app/src/dev/gautier7799/pixdroid/OrientationLockSyncState.java tests/host/OrientationLockSyncTest.java \
+            app/src/dev/gautier7799/pixdroid/IosFileTree.java tests/host/IosFileTreeTest.java \
+            app/src/dev/gautier7799/pixdroid/SendToAndroidState.java tests/host/SendToAndroidStateTest.java \
+            app/src/dev/gautier7799/pixdroid/FirmwareStaging.java tests/host/FirmwareStagingTest.java \
+            app/src/dev/gautier7799/pixdroid/AppCrashes.java tests/android/AppCrashesTest.java \
+            app/src/dev/gautier7799/pixdroid/GpuCacheKey.java tests/android/GpuCacheKeyTest.java \
+            app/src/dev/gautier7799/pixdroid/LocalSocketInput.java tests/android/LocalSocketInputTest.java \
+            app/src/dev/gautier7799/pixdroid/BootWait.java tests/android/BootWaitTest.java \
+            app/src/dev/gautier7799/pixdroid/BootStats.java tests/android/BootStatsTest.java \
+            app/src/dev/gautier7799/pixdroid/CameraSelection.java tests/android/CameraSelectionTest.java \
+            app/src/dev/gautier7799/pixdroid/CameraYuv.java tests/android/CameraYuvTest.java \
+            app/src/dev/gautier7799/pixdroid/CellStatusState.java tests/android/CellStatusStateTest.java \
+            app/src/dev/gautier7799/pixdroid/NotifyRecord.java app/src/dev/gautier7799/pixdroid/NotifyState.java \
+            tests/android/NotifyStateTest.java tests/android/NotifyRecordTest.java \
+            app/src/dev/gautier7799/pixdroid/ExitSummary.java tests/android/ExitSummaryTest.java \
+            app/src/dev/gautier7799/pixdroid/HapticDetector.java tests/android/HapticDetectorTest.java \
+            app/src/dev/gautier7799/pixdroid/NetworkReport.java tests/android/NetworkReportTest.java \
+            app/src/dev/gautier7799/pixdroid/UpdateSite.java app/src/dev/gautier7799/pixdroid/UpdateFeed.java \
+            tests/android/UpdateSiteTest.java tests/android/UpdateFeedTest.java \
+            app/src/dev/gautier7799/pixdroid/ThermalSnapshot.java tests/android/ThermalSnapshotTest.java \
+            app/src/dev/gautier7799/pixdroid/TelephonyStatus.java tests/android/TelephonyStatusTest.java \
+            app/src/dev/gautier7799/pixdroid/SmsRecord.java tests/android/SmsRecordTest.java \
+            app/src/dev/gautier7799/pixdroid/SmsState.java tests/android/SmsStateTest.java \
+            app/src/dev/gautier7799/pixdroid/NetworkSummary.java tests/host/NetworkSummaryTest.java \
+            app/src/dev/gautier7799/pixdroid/PhantomGuide.java tests/android/PhantomGuideTest.java
+          for cls in SileoBootstrapTest PhoneDisplayTest PosterCacheTest IconCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
+                     ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
+                     BluetoothSinkTest BluetoothHandoffTest TorchLinkTest FirmwareChunkLogTest \
+                     FirmwareConnectionsTest IpaSpaceTest IpaPayloadTest \
+                     InstallJobsTest MotionAxesTest BundleAssetsTest FirmwareRangeTest PanelOutboxTest PanelOutputTest \
+                     VolumeKeysTest OrientationLockSyncTest IosFileTreeTest SendToAndroidStateTest FirmwareStagingTest \
+                     AppCrashesTest \
+                     CameraSelectionTest \
+                     BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest CellStatusStateTest NotifyStateTest ExitSummaryTest HapticDetectorTest NetworkReportTest \
+                     UpdateSiteTest UpdateFeedTest NetworkSummaryTest ThermalSnapshotTest MacKeyMapCharTest PhantomGuideTest \
+                     TelephonyStatusTest SmsRecordTest SmsStateTest NotifyRecordTest; do
+            java -cp build/host/java-classes "dev.gautier7799.pixdroid.$cls"
           done
+          ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
+          mkdir -p build/host/hidden-classes
+          javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d build/host/hidden-classes \
+            $(find app/hidden-api -name '*.java')
+          PRIV_CP="$ANDROID_JAR:build/host/hidden-classes:build/host/java-classes"
+          for rj in app/libs/runtime/*.jar; do PRIV_CP="$PRIV_CP:$rj"; done
+          javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$PRIV_CP" -d build/host/java-classes \
+            app/src/dev/gautier7799/pixdroid/PrivilegeBinderProvider.java \
+            app/src/dev/gautier7799/pixdroid/PrivilegeRootServer.java \
+            app/src/dev/gautier7799/pixdroid/HostPrivilege.java \
+            tests/android/HostPrivilegeTest.java \
+            app/src/dev/gautier7799/pixdroid/CallControl.java tests/android/CallControlTest.java \
+            app/src/dev/gautier7799/pixdroid/CallEvents.java tests/android/CallEventsTest.java \
+            tests/android/CallReasonTest.java
+          java -cp "$PRIV_CP" dev.gautier7799.pixdroid.HostPrivilegeTest
+          java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallControlTest
+          java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallEventsTest
+          java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallReasonTest
 
   build-ikernel:
     needs: plan
@@ -240,7 +354,7 @@ jobs:
           esac
           [ "$BASE" != "$(git rev-parse HEAD)" ] || BASE=$(git rev-parse HEAD^)
           echo "base: $(git log -1 --format='%h %s' "$BASE")"
-          TREE=$(git rev-parse "$BASE:kernel" "$BASE:CMakeLists.txt" "$BASE:scripts/build.sh" 2>/dev/null | sha256sum | cut -d' ' -f1)
+          TREE=$(git rev-parse "$BASE:kernel" "$BASE:guest/installer/adhoc_sign.h" "$BASE:CMakeLists.txt" "$BASE:scripts/build.sh" 2>/dev/null | sha256sum | cut -d' ' -f1)
           echo "sha=$BASE" >> "$GITHUB_OUTPUT"
           echo "key=ikernel-base-${NDK_VERSION}-${TREE}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
@@ -275,7 +389,7 @@ jobs:
         id: head-key
         if: github.event_name != 'pull_request'
         run: |
-          TREE=$(git rev-parse HEAD:kernel HEAD:CMakeLists.txt HEAD:scripts/build.sh | sha256sum | cut -d' ' -f1)
+          TREE=$(git rev-parse HEAD:kernel HEAD:guest/installer/adhoc_sign.h HEAD:CMakeLists.txt HEAD:scripts/build.sh | sha256sum | cut -d' ' -f1)
           echo "key=ikernel-base-${NDK_VERSION}-${TREE}" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@v6
         id: head-cache
@@ -388,7 +502,12 @@ jobs:
     timeout-minutes: 5
     outputs:
       key: ${{ steps.key.outputs.key }}
-      hit: ${{ steps.kept.outputs.cache-hit }}
+      # A cache hit is not the programs: a Mac that made some of them kept a few hundred
+      # kilobytes under the key, and every branch that restored it ran `guest` with no
+      # /usr/local/bin/hello (`ikernel: cannot load ... errno 2`, 2026-12-23). What is there is
+      # what counts, and what is taken from the release is handed to `guest` as an artifact of
+      # its own, so that a stale cache cannot shadow it.
+      hit: ${{ steps.verify.outputs.state == 'kept' }}
     steps:
       - uses: actions/checkout@v7
       # git's own list of those files (path, mode, content), so that a renamed source is
@@ -397,7 +516,8 @@ jobs:
       # includes a file from elsewhere needs that file named here.
       - id: key
         run: |
-          INPUTS=$(git ls-files -s -- tests/guest tests/abi 'guest/installer/*.h' guest/panel \
+          INPUTS=$(git ls-files -s -- tests/guest tests/abi 'guest/installer/*.h' guest/location/host-fix.h guest/panel \
+            'guest/sms/*.h' 'guest/notify/*.h' 'guest/telephony/*.h' \
             scripts/build-guest.sh scripts/test-abi.sh scripts/abi-compare.py)
           [ -n "$INPUTS" ]
           echo "key=guest-xcode-${XCODE_VERSION}-$(printf '%s\n' "$INPUTS" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
@@ -406,7 +526,64 @@ jobs:
         with:
           path: build/guest
           key: ${{ steps.key.outputs.key }}
-          lookup-only: true
+      - name: What the cache held
+        id: look
+        run: |
+          if [ -s build/guest/hello ]; then echo "ok=true" >> "$GITHUB_OUTPUT"; else echo "ok=false" >> "$GITHUB_OUTPUT"; fi
+      # A cache belongs to the branch that wrote it: a pull request's is not the base branch's,
+      # and a Mac the pool never gave a runner writes none at all (2026-12-16: three runs, the
+      # job cancelled at 15m02s in the queue, runner_name empty). The same programs are kept in
+      # one release, an asset per key, which every branch reads.
+      - name: The programs from the release
+        id: asset
+        if: steps.look.outputs.ok != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY: ${{ steps.key.outputs.key }}
+        run: |
+          gh release view guest-cache >/dev/null 2>&1 || { echo "no guest-cache release"; exit 0; }
+          gh release download guest-cache --pattern "$KEY.tar" --dir "$RUNNER_TEMP" \
+            || { echo "no $KEY.tar in guest-cache"; exit 0; }
+          # The asset keeps the directory it was made in: `guest/<programs>` when that was
+          # build/. Nothing copied a directory into the guest root, so every test ran without
+          # its program. Take the level that holds the files, whichever the tar has.
+          rm -rf "$RUNNER_TEMP/programs" && mkdir -p "$RUNNER_TEMP/programs"
+          tar -xf "$RUNNER_TEMP/$KEY.tar" -C "$RUNNER_TEMP/programs"
+          from="$RUNNER_TEMP/programs"
+          if [ -d "$from/guest" ]; then from="$from/guest"; fi
+          mkdir -p build/guest
+          cp -a "$from"/. build/guest/
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+      # A miss is the ordinary case after a change to a test's source, and it is not this job's
+      # failure: `guest-build` makes the programs on a Mac and `guest` takes them from its
+      # artifact. So this step answers a question ("are they here?") instead of failing: it
+      # writes `state`, and the job's `hit`, the save and the upload all read it. A restored
+      # cache that holds no programs is a miss too, which is the point: `hit` says what is
+      # there, not what was found, or `guest` waits for an artifact nobody made.
+      - name: The programs
+        id: verify
+        run: |
+          ls -l build/guest | head -20 || true
+          if [ -s build/guest/hello ]; then
+            echo "state=kept" >> "$GITHUB_OUTPUT"
+          else
+            echo "state=absent" >> "$GITHUB_OUTPUT"
+            echo "The programs are not in this cache key: guest-build makes them."
+          fi
+      - uses: actions/cache/save@v6
+        if: steps.verify.outputs.state == 'kept'
+        continue-on-error: true
+        with:
+          path: build/guest
+          key: ${{ steps.key.outputs.key }}
+      # `guest` takes these, not the cache: the key may hold a Mac's partial build that no
+      # later save can replace, and the artifact is the bytes this job has just checked.
+      - uses: actions/upload-artifact@v7
+        if: steps.verify.outputs.state == 'kept'
+        with:
+          name: guest-programs
+          path: build/guest
+          retention-days: 1
 
   guest-build:
     needs: [plan, guest-kept]
@@ -415,37 +592,60 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-      - name: Xcode
-        run: |
-          echo "DEVELOPER_DIR=/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer" >> "$GITHUB_ENV"
-      - name: Installer transaction tests (macOS)
-        run: |
-          mkdir -p build/host
-          xcrun --sdk macosx clang -Wall -fobjc-arc -framework Foundation \
-            tests/guest/installtxn.m -o build/host/install-transaction
-          build/host/install-transaction
-      - name: Guest tests (arm64e, iOS SDK)
-        run: |
-          scripts/build-guest.sh
-          rm -rf build/guest/*.dSYM
-      # The same ABI tests on this Mac's own XNU: the kept records have to be what it answers.
-      - name: ABI tests on XNU
-        run: |
-          sw_vers -productVersion; uname -m
-          scripts/test-abi.sh xnu
-      - uses: actions/upload-artifact@v7
+      - uses: ./.github/actions/guest-programs
         with:
-          name: guest
-          path: build/guest/
-          if-no-files-found: error
+          key: ${{ needs.guest-kept.outputs.key }}
+
+  # The Macs are few, and a job no runner picks up is cancelled at fifteen minutes: on
+  # 2026-12-16 two attempts of the macos-26 job spent 15m01s and 15m02s in the queue with no
+  # runner named, while every Linux job of the same run had one within seconds, and `guest` was
+  # skipped both times. Two more attempts cost a place in the queue each and end the need for a
+  # Mac once one of them runs: `guest` keeps build/guest under a key of the sources it is made
+  # from, so `guest-kept` finds it from the next run on. They are attempts, not an amnesty - if
+  # all three end cancelled or failed, the run is not green and `guest` does not run.
+    # The attempts are `always()`, not `!cancelled()`: a job the queue drops is cancelled, and
+    # GitHub answers `cancelled()` true for the jobs that follow one, so `!cancelled()` skipped
+    # both attempts on 2026-12-16 (run 49821194772) - the one case they exist for. `apk-linux`'s
+    # `bundle-retry` has always been `always()` and ran in that same run.
+  guest-build-retry:
+    needs: [plan, guest-kept, guest-build]
+    if: >-
+      always() && needs.plan.outputs.guest == 'true'
+      && needs.guest-kept.outputs.hit != 'true'
+      && needs.guest-build.result != 'success' && needs.guest-build.result != 'skipped'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/guest-programs
+        with:
+          key: ${{ needs.guest-kept.outputs.key }}
+
+  guest-build-retry-2:
+    needs: [plan, guest-kept, guest-build-retry]
+    if: >-
+      always() && needs.plan.outputs.guest == 'true'
+      && needs.guest-kept.outputs.hit != 'true'
+      && needs.guest-build-retry.result != 'success'
+      && needs.guest-build-retry.result != 'skipped'
+    runs-on: xcode-27
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/guest-programs
+        with:
+          key: ${{ needs.guest-kept.outputs.key }}
 
   guest:
-    needs: [plan, build-ikernel, guest-kept, guest-build]
-    # guest-build skipped is the kept programs found; without this a skipped need skips this.
+    needs: [plan, build-ikernel, guest-kept, guest-build, guest-build-retry, guest-build-retry-2]
+    # guest-build skipped is the kept programs found, and an attempt that ran is the programs
+    # the first could not make; without this a skipped need skips this.
     if: >-
-      !cancelled() && needs.plan.outputs.guest == 'true'
+      always() && needs.plan.outputs.guest == 'true'
       && needs.build-ikernel.result == 'success' && needs.guest-kept.result == 'success'
-      && (needs.guest-build.result == 'success' || needs.guest-build.result == 'skipped')
+      && (needs.guest-build.result == 'success' || needs.guest-build.result == 'skipped'
+          || needs.guest-build-retry.result == 'success'
+          || needs.guest-build-retry-2.result == 'success')
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 90
     env:
@@ -465,21 +665,20 @@ jobs:
       # saved and read on Linux alike, and only after guest-build passed (its tests on XNU).
       # Kept ones that went between guest-kept's look and this (GitHub drops old caches) leave
       # no artifact to take either, and the download fails: run it again.
-      - uses: actions/cache/restore@v6
-        id: kept
-        with:
-          path: build/guest
-          key: ${{ needs.guest-kept.outputs.key }}
       - uses: actions/download-artifact@v8
-        if: steps.kept.outputs.cache-hit != 'true'
+        if: needs.guest-kept.outputs.hit == 'true'
+        with:
+          name: guest-programs
+          path: build/guest
+      - uses: actions/download-artifact@v8
+        if: needs.guest-kept.outputs.hit != 'true'
         with:
           name: guest
           path: build/guest
-      - uses: actions/cache/save@v6
-        if: steps.kept.outputs.cache-hit != 'true'
-        with:
-          path: build/guest
-          key: ${{ needs.guest-kept.outputs.key }}
+      - name: The guest programs are the ones expected
+        run: |
+          ls -l build/guest | head -20
+          test -s build/guest/hello
       - name: Room for the firmware
         run: |
           # The IPSW (11.4 GB) and the root made of it (22 GB) are there together.

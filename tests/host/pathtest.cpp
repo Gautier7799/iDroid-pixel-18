@@ -4,6 +4,7 @@
 // looked up inside a directory, as XNU's namei does, so a path prefix that is a file is
 // ENOTDIR and one that is not there ENOENT; symbolic links are resolved before them.
 //   scripts/test-host.sh
+#include <fcntl.h>
 #include <atomic>
 #include <cerrno>
 #include <cstdarg>
@@ -17,6 +18,7 @@
 #include <vector>
 
 #include "../../kernel/darwin.h"
+#include "../../kernel/open_guard.h"
 #include "../../kernel/path.h"
 
 namespace idroid {
@@ -40,6 +42,60 @@ void logf(const char* fmt, ...) {
 using namespace idroid;
 
 static int failures;
+
+// Like openlock's probe_race, target the next free descriptor. Both
+// change_fd on an empty slot and open_before_fork take this guard. At
+// that point a temporary lookup fd must never be visible to either.
+static void lookup_race(const char* name, const struct stat& expected) {
+  const int source = open("/dev/null", O_RDONLY);
+  const int slot = dup(source);
+  if (slot < 0 || close(slot)) {
+    if (source >= 0) close(source);
+    ++failures;
+    return;
+  }
+  auto check = [&] {
+    char host[path::kMax];
+    struct stat st{};
+    bool have = false;
+    return !path::resolve_stat(name, true, host, &st, &have) && have &&
+           st.st_dev == expected.st_dev && st.st_ino == expected.st_ino;
+  };
+  {
+    Hold guard(trap::g_open_lock);
+    if (!check()) ++failures;  // fallback must also work with the guard held
+  }
+  std::atomic<bool> started{false}, stop{false};
+  bool lookup_ok = true, slot_ok = true;
+  std::thread reader([&] {
+    do {
+      if (!check()) lookup_ok = false;
+      started = true;
+    } while (!stop);
+  });
+  while (!started) std::this_thread::yield();
+  for (int i = 0; i < 1024; ++i) {
+    {
+      Hold guard(trap::g_open_lock);
+      if (fcntl(slot, F_GETFD) >= 0 || errno != EBADF || dup2(source, slot) != slot) {
+        slot_ok = false;
+        break;
+      }
+    }
+    struct stat st{};
+    if (fstat(slot, &st) || !S_ISCHR(st.st_mode) || close(slot)) {
+      slot_ok = false;
+      break;
+    }
+  }
+  stop = true;
+  reader.join();
+  close(source);
+  if (!lookup_ok || !slot_ok) {
+    fprintf(stderr, "FAIL direct lookup racing descriptor replacement\n");
+    ++failures;
+  }
+}
 
 // Resolves path; it has to fail with want (0: succeed), into host_want when given.
 static void expect(const char* path, int want, const char* host_want = nullptr, bool follow = true,
@@ -82,7 +138,20 @@ static bool cache_links(const char* base_guest, bool nested_records) {
   std::string source = std::string(base_guest) + "/Blobs/hash";
   std::string rec_guest = std::string(base_guest) + (nested_records ? "/Records/part/Resource/key-blob" : "/Records/key-blob");
   bool ok = path::link_fallback(hash.c_str(), record.c_str(), EACCES) == 0 && check(source.c_str(), 2);
-  if (ok) ok = path::link_fallback(body, other.c_str(), EPERM) == 0 && check(source.c_str(), 3);
+  // A second link starts from the hash again, now the alias link_fallback left there (WebKit
+  // links the hash to each record): linkat takes the alias for the body it stands for.
+  char alias[path::kMax];
+  if (ok) ok = path::blob_alias(hash.c_str(), alias) && !strcmp(alias, body);
+  // A guest's own link to the hash leads to the body too, but is no alias: it stays a link.
+  std::string guest_link = blobs + "/guest-link";
+  if (ok && symlink("hash", guest_link.c_str())) ok = false;
+  if (ok && path::blob_alias(guest_link.c_str(), alias)) {
+    fprintf(stderr, "FAIL a guest link to the hash alias taken for one\n");
+    ok = false;
+  }
+  unlink(guest_link.c_str());
+  if (ok) ok = path::link_fallback(alias, other.c_str(), EPERM) == 0 && check(source.c_str(), 3);
+  if (ok) ok = check((std::string(base_guest) + (nested_records ? "/Records/part/Resource/other-blob" : "/Records/other-blob")).c_str(), 3);
   if (ok) ok = check(rec_guest.c_str(), 3);
   if (path::unlink_file(record.c_str()) || !check(source.c_str(), 2)) ok = false;
   if (path::unlink_file(other.c_str()) || !check(source.c_str(), 1)) ok = false;
@@ -137,6 +206,27 @@ int main() {
     ++failures;
   }
   at("/WebKitCache", p); rmdir(p);
+  // A guest's own links are no aliases of a body: outside a cache, and inside one.
+  char alias[path::kMax];
+  at("/link", p);
+  if (path::blob_alias(p, alias)) {
+    fprintf(stderr, "FAIL an ordinary link taken for a blob alias\n");
+    ++failures;
+  }
+  at("/NetworkCache", p); mkdir(p, 0700);
+  at("/NetworkCache/Blobs", p); mkdir(p, 0700);
+  at("/NetworkCache/Blobs/real", p); if (FILE* f = fopen(p, "w")) fclose(f);
+  at("/NetworkCache/Blobs/guest-link", p); symlink("real", p);
+  if (path::blob_alias(p, alias)) {
+    fprintf(stderr, "FAIL a guest link in Blobs taken for a blob alias\n");
+    ++failures;
+  } else {
+    printf("ok blob aliases are publish_blob's links only\n");
+  }
+  unlink(p);
+  at("/NetworkCache/Blobs/real", p); unlink(p);
+  at("/NetworkCache/Blobs", p); rmdir(p);
+  at("/NetworkCache", p); rmdir(p);
 
   // A path through directories: "." and ".." take back what they follow.
   at("/dir/file", want);
@@ -212,6 +302,55 @@ int main() {
   snprintf(want, sizeof want, "%s/", root);
   expect("/.nofollow/", 0, want);
 
+  // The optional single-lookup path must agree with the walk and must not
+  // reuse the previous identity of a writable directory.
+  {
+    at("/Users", p); mkdir(p, 0755);
+    at("/Users/app", p); mkdir(p, 0755);
+    at("/Users/app/cache", p); mkdir(p, 0755);
+    at("/Users/app/cache/.file", p); if (FILE* f = fopen(p, "w")) fclose(f);
+    darwin::g_macos_ssv = true;
+    // Match the kernel's opt-in on Android hosts with older syscall filters.
+#ifdef __ANDROID__
+    path::g_direct_lookup = getenv("IDROID_TEST_DIRECT_LOOKUP") != nullptr;
+#else
+    path::g_direct_lookup = true;
+#endif
+    const char* file = "/Users/app/cache/.file";
+    char host[path::kMax], guest[path::kMax];
+    struct stat st{}, expected{};
+    bool have = false;
+    if (stat(p, &expected) || path::resolve_stat(file, true, host, &st, &have) || !have ||
+        strcmp(host, p) || st.st_ino != expected.st_ino || st.st_dev != expected.st_dev ||
+        path::resolve(file, true, host, guest) || strcmp(host, p) || strcmp(guest, file)) {
+      fprintf(stderr, "FAIL mutable path spelling or metadata\n");
+      ++failures;
+    }
+    if (path::g_direct_lookup) lookup_race(file, expected);
+    expect("/Users/app//cache/./.file", 0, p);
+    expect("/Users/app/cache/../cache/.file", 0, p);
+    expect("/Users/app/cache/.file/..", darwin::ENOTDIR_);
+    at("/Users/app/cache/new", want);
+    expect("/Users/app/cache/new", 0, want);
+    unlink(p);
+    at("/Users/app/cache", p); rmdir(p);
+    if (symlink("/dir", p)) { perror("symlink"); ++failures; }
+    expect("/Users/app/cache", 0, p, false);
+    expect("/Users/app/cache/file", darwin::ELOOP_, nullptr, true, true);
+    expect("/.nofollow/Users/app/cache/file", darwin::ELOOP_);
+    at("/dir/file", want);
+    expect("/Users/app/cache/file", 0, want);
+    unlink(p);
+    if (symlink("../../other", p)) { perror("symlink"); ++failures; }
+    at("/other", want);
+    expect("/Users/app/cache", 0, want);
+    unlink(p);
+    at("/Users/app", p); rmdir(p);
+    at("/Users", p); rmdir(p);
+    path::g_direct_lookup = false;
+    darwin::g_macos_ssv = false;
+  }
+
   // System path cache: writable iOS roots (g_macos_ssv == false) must never cache
   // symlinks across mutations, while sealed macOS roots cache eligible entries, reuse
   // final lstat metadata in resolve_stat, and stay race-free on slot collisions.
@@ -265,6 +404,43 @@ int main() {
       ++failures;
     } else {
       printf("ok resolve_stat metadata reuse\n");
+    }
+    // fchdir may use the host's canonical directory only inside the sealed
+    // tree. Neither a file nor an invalid fd may change the caller's cwd.
+    for (const char* dir : {"/usr/lib", "/usr/local", "/System/Library/Caches", "/System/Volumes/Data"}) {
+      const std::string old = path::process_cwd();
+      at(dir, p);
+      int fd = open(p, O_RDONLY | O_DIRECTORY);
+      char guest[path::kMax], sealed[path::kMax];
+      const bool immutable = !strcmp(dir, "/usr/lib");
+      if (fd < 0 || path::fd_guest_path(fd, guest, sealed) || strcmp(guest, dir) ||
+          strcmp(sealed, immutable ? p : "") || path::chdir_fd(fd, true) ||
+          strcmp(path::cwd(), dir) || old != path::process_cwd()) {
+        fprintf(stderr, "FAIL fchdir for %s\n", dir);
+        ++failures;
+      }
+      if (fd >= 0) close(fd);
+      path::thread_cwd_clear();
+    }
+    {
+      const std::string old = path::cwd();
+      at("/usr/lib/a", p);
+      int fd = open(p, O_RDONLY);
+      if (fd < 0 || path::chdir_fd(fd) != darwin::ENOTDIR_ || path::chdir_fd(-1) != darwin::EBADF_ ||
+          old != path::cwd()) {
+        fprintf(stderr, "FAIL fchdir invalid or non-directory fd\n");
+        ++failures;
+      }
+      if (fd >= 0) close(fd);
+    }
+
+    // /usr/local is Data's (a firmlink): writable, as the rest of /usr is not.
+    if (!darwin::is_macos_sealed_guest_path("/usr/lib/a") || darwin::is_macos_sealed_guest_path("/usr/local/share") ||
+        darwin::is_macos_sealed_guest_path("/usr/local") || !darwin::is_macos_sealed_guest_path("/usr/localx")) {
+      fprintf(stderr, "FAIL /usr/local writable on a sealed system\n");
+      ++failures;
+    } else {
+      printf("ok /usr/local writable on a sealed system\n");
     }
     // Excluded writable subtree (/usr/local) must reflect symlink replacement even when ssv=true.
     at("/usr/local/a", want);
@@ -387,6 +563,63 @@ int main() {
                           "/System/Volumes/Data", "/System/Volumes", "/System"}) {
       at(d, p);
       rmdir(p);
+    }
+  }
+
+  // Rootless /private/var/jb SELinux hardlink fallback (EACCES -> atomic copy preserving mode & owner).
+  {
+    char jb1[path::kMax], jb2[path::kMax], jbsym[path::kMax], jbsym2[path::kMax];
+    at("/private", jb1); mkdir(jb1, 0755);
+    at("/private/var", jb1); mkdir(jb1, 0755);
+    at("/private/var/jb", jb1); mkdir(jb1, 0755);
+    at("/private/var/jb/status", jb1);
+    at("/private/var/jb/status-old", jb2);
+    int sfd = open(jb1, O_WRONLY | O_CREAT | O_TRUNC, 0600);
+    if (sfd >= 0) {
+      (void)write(sfd, "Package: dpkg\n", 14);
+      close(sfd);
+    }
+    (void)darwin::set_guest_mode(jb1, -1, 04755);
+    (void)darwin::set_owner(jb1, -1, 501, 501);
+    int r1 = path::link_fallback(jb1, jb2, EACCES);
+    int r_dup = path::link_fallback(jb1, jb2, EACCES);
+    struct stat st2{};
+    bool ok_jb = (r1 == 0 && r_dup == EEXIST && stat(jb2, &st2) == 0);
+    if (ok_jb) {
+      darwin::apply_guest_mode(st2, jb2, -1);
+      ok_jb = ((st2.st_mode & 07777) == 04755 && st2.st_uid == 501 && st2.st_gid == 501 && st2.st_size == 14);
+    }
+    at("/private/var/jb/sym", jbsym);
+    at("/private/var/jb/sym-copy", jbsym2);
+    (void)symlink("status", jbsym);
+    int r_sym = path::link_fallback(jbsym, jbsym2, EACCES);
+    struct stat lsym{};
+    ok_jb = ok_jb && (r_sym == 0 && lstat(jbsym2, &lsym) == 0 && S_ISLNK(lsym.st_mode));
+    if (!ok_jb) {
+      fprintf(stderr, "FAIL /private/var/jb link_fallback (r1=%d r_dup=%d r_sym=%d)\n", r1, r_dup, r_sym);
+      ++failures;
+    } else {
+      printf("ok /private/var/jb link_fallback\n");
+    }
+    unlink(jbsym2); unlink(jbsym); unlink(jb2); unlink(jb1);
+    at("/private/var/jb", jb1); rmdir(jb1);
+    at("/private/var", jb1); rmdir(jb1);
+    at("/private", jb1); rmdir(jb1);
+  }
+
+  {
+    char stripped[path::kMax] = {};
+    char sibling[path::kMax] = {};
+    snprintf(sibling, sizeof sibling, "%s-sibling/file", root);
+    bool ok_strip = path::strip_root(root, stripped) && strcmp(stripped, "/") == 0;
+    snprintf(p, sizeof p, "%s/dir/file", root);
+    ok_strip = ok_strip && path::strip_root(p, stripped) && strcmp(stripped, "/dir/file") == 0;
+    ok_strip = ok_strip && !path::strip_root(sibling, stripped);
+    if (!ok_strip) {
+      fprintf(stderr, "FAIL path::strip_root root-boundary check\n");
+      ++failures;
+    } else {
+      printf("ok path::strip_root root-boundary check\n");
     }
   }
 

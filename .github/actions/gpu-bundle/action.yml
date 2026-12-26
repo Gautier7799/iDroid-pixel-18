@@ -1,0 +1,72 @@
+# iOS's side of the GPU path: the Metal bundle, its provenance record and the archive that carries
+# both. scripts/build-gpu.sh bundle runs xcrun against the iOS SDK, which only a Mac has; the
+# hosted macos-26 image carries Xcode 26.6 and the iOS 26.5 SDK (there is no Xcode 27 image), and
+# gpu/bundle/compat names the Metal 4 types that SDK lacks.
+#
+# An action, not the steps of one workflow: the package's workflow asks twice for a Mac (the pool
+# cancels a queued one at fifteen minutes), and both attempts must build the same thing. The
+# caller checks out first, since a local action is read from the working tree.
+name: GPU bundle
+description: Builds the iOS GPU bundle of this commit and uploads it, named for the commit.
+
+runs:
+  using: composite
+  steps:
+    - name: Xcode
+      shell: bash
+      run: |
+        sw_vers
+        xcodebuild -version
+        SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+        echo "iOS SDK $SDK"
+        echo "IOS_SDK=$SDK" >> "$GITHUB_ENV"
+        echo "XCODE_VERSION=$(xcodebuild -version | sed -n 's/^Xcode //p')" >> "$GITHUB_ENV"
+    - name: Metal bundle
+      shell: bash
+      run: |
+        scripts/gpu-sources.sh reims-vgpu
+        IOS_MIN="$IOS_SDK" JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle || {
+          # The compiler's own words, with their context: the build writes one log a unit.
+          for f in build/gpu/bundle/obj/*.log; do
+            grep -q ' error: ' "$f" || continue
+            echo "=== $f"
+            grep -n -B3 -A9 ' error: ' "$f"
+          done
+          exit 1
+        }
+    - name: Compile logs
+      if: failure()
+      uses: actions/upload-artifact@v7
+      with:
+        name: bundle-compile-logs
+        path: |
+          build/gpu/bundle/obj/*.log
+          build/gpu/bundle/obj/status.txt
+        retention-days: 3
+    # What the bundle is and where it was made, beside it: the package's build compares the
+    # program it packs against this record, and the package itself afterwards.
+    - name: Provenance
+      env:
+        SOURCES_LOCK_SHA256: ${{ hashFiles('gpu/sources.lock') }}
+      shell: bash
+      run: |
+        mkdir -p build/ios
+        # hashFiles is the runner's, and a composite action is not promised it: fall back to the
+        # file itself, which is what the record is about.
+        [ -n "$SOURCES_LOCK_SHA256" ] || export SOURCES_LOCK_SHA256=$(sha256sum gpu/sources.lock | cut -d' ' -f1)
+        scripts/gpu-bundle-provenance.py make --bundle build/gpu/bundle/reims-graphics.bundle \
+          --head-sha "${{ github.sha }}" --out build/ios/gpu-bundle.json
+        cat build/ios/gpu-bundle.json
+    # One archive: an artifact's files lose their modes, and the bundle's executable needs its.
+    - name: Pack
+      shell: bash
+      run: |
+        tar -cf build/ios/gpu-bundle.tar -C build/gpu bundle/reims-graphics.bundle
+        tar -rf build/ios/gpu-bundle.tar -C build/ios gpu-bundle.json
+        tar -tvf build/ios/gpu-bundle.tar
+    - uses: actions/upload-artifact@v7
+      with:
+        name: gpu-bundle-${{ github.sha }}
+        path: build/ios/gpu-bundle.tar
+        retention-days: 3
+        if-no-files-found: error

@@ -101,6 +101,11 @@ static int interfaces(void) {
 static int routing_socket(void) {
   int orig = socket(PF_ROUTE, SOCK_RAW, 0);
   if (orig < 0) { perror("PF_ROUTE"); return 1; }
+  int type = -1;
+  socklen_t type_len = sizeof type;
+  int bad = getsockopt(orig, SOL_SOCKET, SO_TYPE, &type, &type_len) != 0 ||
+            type_len != sizeof type || type != SOCK_RAW;
+  if (bad) printf("routing socket SO_TYPE: %d\n", type);
   // Reuse a closed kqueue's number. Fork must not close the replacement.
   int fd = kqueue();
   if (fd < 0 || close(fd) || dup2(orig, fd) != fd) { close(orig); return 1; }
@@ -112,9 +117,9 @@ static int routing_socket(void) {
   if (!child) _exit(write(fd, query, sizeof query) == sizeof query ? 0 : 1);
   int status = 0;
   struct pollfd ready = {.fd = fd, .events = POLLIN};
-  int bad = waitpid(child, &status, 0) != child || status || poll(&ready, 1, 3000) != 1 ||
-            read(fd, query, sizeof query) != sizeof query || !(query[8] & 0x40) ||
-            memcmp(query + 16, &child, sizeof child);
+  bad |= waitpid(child, &status, 0) != child || status || poll(&ready, 1, 3000) != 1 ||
+         read(fd, query, sizeof query) != sizeof query || !(query[8] & 0x40) ||
+         memcmp(query + 16, &child, sizeof child);
   // A full acknowledgement queue must fail instead of silently dropping a reply.
   int i = 0;
   while (i < 8192 && write(fd, query, sizeof query) == sizeof query) ++i;
@@ -162,6 +167,49 @@ static int refused(void) {
 }
 
 static int datagram(struct sockaddr* addr);
+static int socket_pair_type(int expected) {
+  int pair[2];
+  if (socketpair(AF_UNIX, expected, 0, pair) != 0) { perror("socketpair"); return 1; }
+  int type = -1;
+  socklen_t len = sizeof type;
+  int bad = getsockopt(pair[0], SOL_SOCKET, SO_TYPE, &type, &len) != 0 ||
+            len != sizeof type || type != expected;
+  close(pair[0]);
+  close(pair[1]);
+  printf("socketpair type %d: %s (type %d)\n", expected, bad ? "failed" : "ok", type);
+  return bad;
+}
+
+// QUIC finds the path MTU by what IP_DONTFRAG refuses: a datagram that would be fragmented is
+// EMSGSIZE. 65500 bytes are over the loopback's MTU with IPv6's headers only, whose datagrams may
+// be larger than 65535 bytes; without the option they are sent.
+static int dontfrag(void) {
+  static char data[65500];
+  struct sockaddr_in v4 = {.sin_len = sizeof v4, .sin_family = AF_INET, .sin_addr.s_addr = htonl(INADDR_LOOPBACK)};
+  struct sockaddr_in6 v6 = {.sin6_len = sizeof v6, .sin6_family = AF_INET6, .sin6_addr = IN6ADDR_LOOPBACK_INIT};
+  int bad = 0;
+  for (int six = 0; six < 2; six++) {
+    struct sockaddr* to = six ? (struct sockaddr*)&v6 : (struct sockaddr*)&v4;
+    int level = six ? IPPROTO_IPV6 : IPPROTO_IP, name = six ? 62 : 28;  // IPV6_DONTFRAG, IP_DONTFRAG
+    int on = 1, got = 0, size = 1 << 20;
+    socklen_t len = sizeof got;
+    int server = socket(to->sa_family, SOCK_DGRAM, 0), fd = socket(to->sa_family, SOCK_DGRAM, 0);
+    socklen_t n = to->sa_len;
+    int failed = server < 0 || fd < 0 || bind(server, to, n) || getsockname(server, to, &n) ||
+                 setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &size, sizeof size) ||
+                 sendto(fd, data, sizeof data, 0, to, n) != sizeof data ||
+                 setsockopt(fd, level, name, &on, sizeof on) || getsockopt(fd, level, name, &got, &len) ||
+                 got != 1 ||
+                 (six && (sendto(fd, data, sizeof data, 0, to, n) != -1 || errno != EMSGSIZE)) ||
+                 sendto(fd, data, 1200, 0, to, n) != 1200;
+    printf("IPv%d don't fragment: %s\n", six ? 6 : 4, failed ? "failed" : "ok");
+    bad |= failed;
+    if (server >= 0) close(server);
+    if (fd >= 0) close(fd);
+  }
+  return bad;
+}
+
 static int sockopts_and_close_reuse(void);
 static int listener(void);
 static int through_dup(int edge);
@@ -173,7 +221,8 @@ int main(int argc, char** argv) {
   struct sockaddr_in6 v6 = {.sin6_len = sizeof v6, .sin6_family = AF_INET6, .sin6_addr = IN6ADDR_LOOPBACK_INIT};
   int bad = datagram((struct sockaddr*)&v4) | datagram((struct sockaddr*)&v6) | sockopts_and_close_reuse() |
             listener() | through_dup(0) | through_dup(1) | evfilt_sock_through_dup() | interfaces() |
-            routing_socket() | refused();
+            routing_socket() | refused() | socket_pair_type(SOCK_STREAM) |
+            socket_pair_type(SOCK_DGRAM) | dontfrag();
   if (argc == 2) bad |= http(atoi(argv[1]));
   puts(bad ? "FAILED" : "done");
   return bad;

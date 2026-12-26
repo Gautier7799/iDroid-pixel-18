@@ -1,0 +1,90 @@
+# The Mac's half of the APK, on Codemagic, when GitHub's macos-26 image has no runner to give:
+# every Mac attempt on 2026-12-25 was cancelled with an empty runner_name while the same image had
+# built these parts in ten minutes that morning (run 51746782755, Xcode 26.6).
+#
+# The steps below are .github/actions/ios-parts/action.yml's, in its order and with its scripts -
+# no command is added here. What this file adds is the two files beside ios.tar that let the APK
+# job know which commit the archive is from and that it arrived whole; scripts/fetch-codemagic-ios.py
+# reads them and refuses anything else.
+workflows:
+  ios-parts:
+    name: iOS parts (ios.tar for the APK)
+    instance_type: mac_mini_m2
+    max_build_duration: 120
+    environment:
+      vars:
+        # The path a Linux host always takes: build-gpu.sh then watches nothing of Xcode's.
+        RVG_COMMITTED_METALLIBS: 1
+        # What apk.yml asks of a Mac: Xcode 26.2 through 26.6 and the iOS 26.5 SDK.
+        XCODE_VERSION: "26.6"
+      # The image's newest Xcode, whose version is checked before anything is compiled: naming
+      # 26.6 here would fail the build outright on an image that has not got that exact version.
+      xcode: latest
+    triggering:
+      events:
+        - push
+      branch_patterns:
+        - pattern: feat/v012-integration-2026-12-22
+          include: true
+    scripts:
+      # ios-parts' first step, plus the one thing a different Mac can get wrong: an Xcode too old
+      # for the guest's parts. It stops here rather than after a hundred compiles.
+      - name: Xcode and the SDK the parts are built with
+        script: |
+          set -e
+          DEVELOPER_DIR="$(xcode-select -p)"
+          if [ ! -d "$DEVELOPER_DIR" ]; then
+            echo "no Xcode ${XCODE_VERSION}: this image has $(ls -d /Applications/Xcode*.app | tr '\n' ' ')"
+            exit 1
+          fi
+          export DEVELOPER_DIR
+          xcodebuild -version
+          SDK=$(xcrun --sdk iphoneos --show-sdk-version)
+          echo "iOS SDK $SDK"
+          case "$SDK" in
+            26.*|27.*) ;;
+            *) echo "the parts are built against the iOS 26 SDK or newer; this image offers $SDK"
+               ls -d /Applications/Xcode*.app 2>/dev/null || true
+               exit 1 ;;
+          esac
+          echo "IOS_SDK=$SDK" >> "$CM_ENV"
+          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$CM_ENV"
+      - name: Camera provider, mirroring encoder, speaker driver, IPA installer, DNS bridge, location, telephony and cellular daemons
+        script: |
+          scripts/build-camera.sh
+          scripts/build-airplay.sh
+          scripts/build-audio.sh
+          scripts/build-gamepad.sh
+          scripts/build-installer.sh
+          scripts/build-dns.sh
+          scripts/build-location.sh
+          scripts/build-telephony.sh
+          scripts/build-cellular.sh
+      - name: CarPlay display encoder tests
+        script: |
+          scripts/test-ftvc.sh
+      - name: Metal bundles
+        script: |
+          scripts/gpu-sources.sh reims-vgpu
+          IOS_MIN="$IOS_SDK" JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle
+      # ios-parts' Pack step, character for character, and then the two files the APK job checks:
+      # the archive's own SHA-256, and the commit it was made from.
+      - name: Pack
+        script: |
+          set -e
+          mkdir -p build/ios
+          tar -cf build/ios/ios.tar -C build camera guest-airplay guest-audio guest-audio-mac guest-gamepad guest-installer guest-dns \
+            guest-location guest-telephony guest-cellular \
+            gpu/bundle/reims-graphics.bundle gpu/bundle-watch/reims-graphics.bundle \
+            gpu/bundle-mac/reims-graphics.bundle
+          (cd build/ios && sha256sum ios.tar > ios.tar.sha256)
+          git rev-parse HEAD > build/ios/ios.tar.commit
+          for part in guest-cellular guest-telephony guest-dns guest-location camera; do
+            tar -tf build/ios/ios.tar | grep -q "^$part/" || { echo "no $part in ios.tar"; exit 1; }
+          done
+          cat build/ios/ios.tar.sha256 build/ios/ios.tar.commit
+          ls -l build/ios
+    artifacts:
+      - build/ios/ios.tar
+      - build/ios/ios.tar.sha256
+      - build/ios/ios.tar.commit
