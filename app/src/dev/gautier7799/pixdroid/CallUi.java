@@ -31,6 +31,8 @@ import java.lang.ref.WeakReference;
 final class CallUi {
     private static WeakReference<CallUi> current = new WeakReference<>(null);
 
+    private static final long START_POLL_MS = 700;
+
     private final Activity activity;
     private final FrameLayout root;
     private final LinearLayout sheet;
@@ -40,9 +42,22 @@ final class CallUi {
     private final Button end;
     private final Button permissions;
     private final Handler main = new Handler(Looper.getMainLooper());
-    private final Runnable notStarted = () -> {
-        if (!CallLink.STATE_IDLE.equals(CallLink.lastState()) && !CallLink.lastState().isEmpty()) return;
-        say("لم تبدأ المكالمة: قد لا يوجد حساب اتصال في النظام (PhoneAccount)");
+    private int pollsLeft;
+
+    /**
+     * Telecom accepting a request is not a call: it is asked whether it has one, twelve times over
+     * eight seconds. A delay alone would report a call that never started as started, or one that
+     * started and was answered instantly as failed.
+     */
+    private final Runnable started = new Runnable() {
+        @Override public void run() {
+            if (CallControl.inCall(activity) || !CallLink.STATE_IDLE.equals(CallLink.lastState())) return;
+            if (--pollsLeft > 0) {
+                main.postDelayed(this, START_POLL_MS);
+                return;
+            }
+            say("لم تبدأ المكالمة: Telecom لا يرى مكالمة — لا حساب اتصال يصلح لها");
+        }
     };
 
     private final CallLink.Listener listener = new CallLink.Listener() {
@@ -202,11 +217,9 @@ final class CallUi {
         String refusal = CallControl.dial(activity, typed.getText().toString());
         if (refusal.isEmpty()) {
             say("جارٍ الاتصال…");
-            // Telecom taking the request is not the call starting: no PhoneAccount, and nothing
-            // happens. What the radio reports is the answer, so ask for it, and say so if it never
-            // comes.
-            main.removeCallbacks(notStarted);
-            main.postDelayed(notStarted, 9000);
+            main.removeCallbacks(started);
+            pollsLeft = 12;
+            main.postDelayed(started, START_POLL_MS);
             return;
         }
         if (CallControl.REFUSED_PERMISSION.equals(refusal)) CallLink.ask(activity);
@@ -238,7 +251,7 @@ final class CallUi {
 
     /** What the phone reports, as the sheet shows it. */
     private void show(String callState, String number, boolean incoming) {
-        main.removeCallbacks(notStarted);
+        main.removeCallbacks(started);
         if (CallLink.STATE_IDLE.equals(callState)) {
             state.setText("لا مكالمة");
             answer.setVisibility(View.GONE);

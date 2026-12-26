@@ -50,7 +50,7 @@ class CallContract(unittest.TestCase):
         for key in ('json.put("uuid"', 'json.put("ok"', 'json.put("reason"'):
             self.assertIn(key, CALL_LINK)
         self.assertIn("MSG_CALL_RESULT", CALL_LINK)
-        for reason in ("no-number", "permission", "no-sim", "no-telecom", "security"):
+        for reason in ("no-number", "permission", "no-sim", "no-account", "no-telecom", "security"):
             self.assertIn('"%s"' % reason, PROTOCOL)
             self.assertIn(reason, CONTROL)
 
@@ -87,7 +87,7 @@ class CallContract(unittest.TestCase):
     def test_a_dial_is_refused_before_telecom_is_told_anything(self):
         # The order matters: a refusal the guest can explain comes before the call is placed.
         body = CONTROL[CONTROL.index("static String dial("):]
-        refusal = body.index("refusal(number, simReady(c), allowedToDial(c))")
+        refusal = body.index("refusal(number, simReady(c), allowedToDial(c), accountReady(c))")
         place = body.index("t.placeCall(")
         self.assertLess(refusal, place)
 

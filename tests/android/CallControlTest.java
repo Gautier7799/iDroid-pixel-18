@@ -26,7 +26,7 @@ public final class CallControlTest {
     }
 
     private static void refusal(String input, boolean sim, boolean allowed, String expected) {
-        String got = CallControl.refusal(input, sim, allowed);
+        String got = CallControl.refusal(input, sim, allowed, true);
         if (!got.equals(expected))
             throw new AssertionError("refusal " + input + " sim=" + sim + " allowed=" + allowed
                     + ": " + got + ", not " + expected);
@@ -48,6 +48,11 @@ public final class CallControlTest {
         refusal("+962791234567", true, false, CallControl.REFUSED_PERMISSION);
         refusal("+962791234567", false, true, CallControl.REFUSED_SIM);
         refusal("+962791234567", true, true, "");
+        // A call Telecom cannot carry is refused before the dial, where it can be said out loud.
+        String noAccount = CallControl.refusal("+962791234567", true, true, false);
+        if (!CallControl.REFUSED_ACCOUNT.equals(noAccount)) {
+            throw new AssertionError("no account should be its own refusal: " + noAccount);
+        }
         answer(true, false, true, true);      // a ringing call, nothing up, permitted
         answer(true, true, true, false);      // a second call must not be answered over the first
         answer(false, false, true, false);    // nothing is ringing

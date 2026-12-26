@@ -39,6 +39,7 @@ final class CallControl {
     static final String REFUSED_SIM = "no-sim";
     static final String REFUSED_TELECOM = "no-telecom";
     static final String REFUSED_SECURITY = "security";
+    static final String REFUSED_ACCOUNT = "no-account";
     static final String REFUSED_STATE = "no-call";
 
     private static final int MAX_NUMBER = 24;
@@ -68,12 +69,45 @@ final class CallControl {
         return digits >= 2;
     }
 
-    /** "" when the guest may place this call, else why not. */
-    static String refusal(String number, boolean simReady, boolean allowed) {
+    /**
+     * "" when the guest may place this call, else why not.
+     *
+     * The account is the one reason that cannot be found out from a dial: Telecom takes a request
+     * with no PhoneAccount behind it and does nothing with it, which looks exactly like a button
+     * that is not connected. It is asked before the call, not after.
+     */
+    static String refusal(String number, boolean simReady, boolean allowed, boolean accountReady) {
         if (!hasNumber(number)) return REFUSED_NUMBER;
         if (!allowed) return REFUSED_PERMISSION;
         if (!simReady) return REFUSED_SIM;
+        if (!accountReady) return REFUSED_ACCOUNT;
         return "";
+    }
+
+    /** Whether Telecom has an account that can place a call at all. */
+    static boolean accountReady(Context c) {
+        TelecomManager t = telecom(c);
+        if (t == null) return false;
+        try {
+            return !t.getCallCapablePhoneAccounts().isEmpty();
+        } catch (SecurityException e) {
+            // Reading the accounts needs the phone permission on some builds; the dial needs it
+            // too, so the refusal says so on its own.
+            return true;
+        } catch (RuntimeException e) {
+            return false;
+        }
+    }
+
+    /** Whether a call is up, as Telecom knows it - the state, not a guess from a delay. */
+    static boolean inCall(Context c) {
+        TelecomManager t = telecom(c);
+        if (t == null) return false;
+        try {
+            return t.isInCall();
+        } catch (RuntimeException e) {
+            return false;
+        }
     }
 
     /** The refusal as the person reading it needs it, not as the protocol names it. */
@@ -84,6 +118,7 @@ final class CallControl {
             case REFUSED_SIM: return "لا توجد شريحة جاهزة";
             case REFUSED_TELECOM: return "خدمة الاتصال في النظام غير متاحة";
             case REFUSED_SECURITY: return "النظام رفض المكالمة";
+            case REFUSED_ACCOUNT: return "لا يوجد حساب اتصال (PhoneAccount) في النظام";
             default: return "لا توجد مكالمة للرد عليها أو إنهائها";
         }
     }
@@ -105,7 +140,7 @@ final class CallControl {
     static String dial(Context c, String number) {
         TelecomManager t = telecom(c);
         if (t == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.LOLLIPOP_MR1) return REFUSED_TELECOM;
-        String refusal = refusal(number, simReady(c), allowedToDial(c));
+        String refusal = refusal(number, simReady(c), allowedToDial(c), accountReady(c));
         if (!refusal.isEmpty()) return refusal;
         try {
             t.placeCall(Uri.fromParts("tel", normalize(number), null), null);
