@@ -76,6 +76,18 @@ final class CallControl {
         return "";
     }
 
+    /** The refusal as the person reading it needs it, not as the protocol names it. */
+    static String reason(String refusal) {
+        switch (refusal == null ? "" : refusal) {
+            case REFUSED_NUMBER: return "أدخل رقماً صالحاً";
+            case REFUSED_PERMISSION: return "التطبيق لا يملك إذن الاتصال";
+            case REFUSED_SIM: return "لا توجد شريحة جاهزة";
+            case REFUSED_TELECOM: return "خدمة الاتصال في النظام غير متاحة";
+            case REFUSED_SECURITY: return "النظام رفض المكالمة";
+            default: return "لا توجد مكالمة للرد عليها أو إنهائها";
+        }
+    }
+
     /** Whether a SIM is there to carry the call. */
     static boolean simReady(Context c) {
         TelephonyManager tm = (TelephonyManager) c.getSystemService(Context.TELEPHONY_SERVICE);

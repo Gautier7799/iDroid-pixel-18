@@ -210,9 +210,7 @@ jobs:
           CP="$ANDROID_JAR:build/host/hidden-classes"
           for rj in app/libs/runtime/*.jar; do CP="$CP:$rj"; done
           javac --release 8 -encoding UTF-8 -Xlint:-options -sourcepath app/src -cp "$CP" \
-            -d build/host/call-classes \
-            app/src/dev/gautier7799/pixdroid/CallLink.java \
-            app/src/dev/gautier7799/pixdroid/CallUi.java
+            -d build/host/call-classes app/src/dev/gautier7799/pixdroid/CallLink.java
 
       - name: Host Python tests
         if: needs.plan.outputs.host_py == 'true'
@@ -304,11 +302,11 @@ jobs:
             tests/android/HostPrivilegeTest.java \
             app/src/dev/gautier7799/pixdroid/CallControl.java tests/android/CallControlTest.java \
             app/src/dev/gautier7799/pixdroid/CallEvents.java tests/android/CallEventsTest.java \
-            app/src/dev/gautier7799/pixdroid/CallUi.java tests/android/CallUiTest.java
+            tests/android/CallReasonTest.java
           java -cp "$PRIV_CP" dev.gautier7799.pixdroid.HostPrivilegeTest
           java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallControlTest
           java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallEventsTest
-          java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallUiTest
+          java -cp "$PRIV_CP" dev.gautier7799.pixdroid.CallReasonTest
 
   build-ikernel:
     needs: plan

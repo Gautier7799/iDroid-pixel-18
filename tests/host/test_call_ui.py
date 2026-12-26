@@ -27,6 +27,9 @@ class CallUi(unittest.TestCase):
         # Nothing here places a call itself.
         self.assertNotIn("Intent(", ui)
         self.assertNotIn("ACTION_CALL", ui)
+        # The wording of a refusal stays with the refusal it names.
+        self.assertNotIn("static String reason(", ui)
+        self.assertIn("CallControl.reason(", ui)
 
     def test_the_state_shown_is_the_state_the_phone_reports(self):
         ui = (APP / "CallUi.java").read_text()
