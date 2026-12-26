@@ -4,8 +4,11 @@ package dev.gautier7799.pixdroid;
 
 import java.lang.reflect.Method;
 
-/** What the call sheet says when Telecom will not place, answer or end the call. */
-public final class CallUiTest {
+/**
+ * What a refusal reads as: the sentence the call sheet shows when Telecom will not place, answer
+ * or end the call. The wording lives with the refusals it names, so it is held to them here.
+ */
+public final class CallReasonTest {
     public static void main(String[] args) {
         Method reason = method();
         expect(reason, CallControl.REFUSED_NUMBER, "أدخل رقماً صالحاً");
@@ -26,16 +29,16 @@ public final class CallUiTest {
                         "refusals " + all[i] + " and " + all[j] + " read the same");
             }
         }
-        System.out.println("CallUiTest: ok");
+        System.out.println("CallReasonTest: ok");
     }
 
     private static Method method() {
         try {
-            Method m = CallUi.class.getDeclaredMethod("reason", String.class);
+            Method m = CallControl.class.getDeclaredMethod("reason", String.class);
             m.setAccessible(true);
             return m;
         } catch (NoSuchMethodException e) {
-            throw new AssertionError("CallUi.reason(String) is gone", e);
+            throw new AssertionError("CallControl.reason(String) is gone", e);
         }
     }
 
@@ -43,7 +46,7 @@ public final class CallUiTest {
         try {
             return (String) m.invoke(null, refusal);
         } catch (ReflectiveOperationException e) {
-            throw new AssertionError("cannot call CallUi.reason", e);
+            throw new AssertionError("cannot call CallControl.reason", e);
         }
     }
 

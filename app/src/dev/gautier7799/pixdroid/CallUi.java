@@ -153,13 +153,13 @@ final class CallUi {
             return;
         }
         if (CallControl.REFUSED_PERMISSION.equals(refusal)) CallLink.ask(activity);
-        say(reason(refusal));
+        say(CallControl.reason(refusal));
     }
 
     private void take() {
         if (!CallControl.answer(activity)) {
             CallLink.ask(activity);
-            say(reason(CallControl.REFUSED_STATE));
+            say(CallControl.reason(CallControl.REFUSED_STATE));
             return;
         }
         say("رددت على المكالمة");
@@ -168,22 +168,10 @@ final class CallUi {
     private void hang() {
         if (!CallControl.hangUp(activity)) {
             CallLink.ask(activity);
-            say(reason(CallControl.REFUSED_STATE));
+            say(CallControl.reason(CallControl.REFUSED_STATE));
             return;
         }
         say("أنهيت المكالمة");
-    }
-
-    /** The refusal as the person reading it needs it, not as the protocol names it. */
-    static String reason(String refusal) {
-        switch (refusal) {
-            case CallControl.REFUSED_NUMBER: return "أدخل رقماً صالحاً";
-            case CallControl.REFUSED_PERMISSION: return "التطبيق لا يملك إذن الاتصال";
-            case CallControl.REFUSED_SIM: return "لا توجد شريحة جاهزة";
-            case CallControl.REFUSED_TELECOM: return "خدمة الاتصال في النظام غير متاحة";
-            case CallControl.REFUSED_SECURITY: return "النظام رفض المكالمة";
-            default: return "لا توجد مكالمة للرد عليها أو إنهائها";
-        }
     }
 
     private void say(String text) {
