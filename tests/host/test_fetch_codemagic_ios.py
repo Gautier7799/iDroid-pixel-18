@@ -132,5 +132,40 @@ class Fetcher(unittest.TestCase):
         self.assertTrue(FETCH.whole(self.out / "ios.tar"))
 
 
+class Waiting(unittest.TestCase):
+    """The job and the Codemagic build start together; the job has to wait for the build."""
+
+    def setUp(self):
+        self.spec = importlib.util.spec_from_file_location("fetch_waiting", SCRIPT)
+        self.fetch = importlib.util.module_from_spec(self.spec)
+        self.spec.loader.exec_module(self.fetch)
+        self.slept = []
+        self.now = [0.0]
+
+    def clock(self):
+        return self.now[0]
+
+    def sleep(self, seconds):
+        self.slept.append(seconds)
+        self.now[0] += seconds
+
+    def test_it_keeps_looking_until_the_archive_arrives(self):
+        answers = [1, 1, 0]
+        got = self.fetch.wait_for(lambda: answers.pop(0), 600, 60,
+                                  clock=self.clock, sleep=self.sleep)
+        self.assertEqual(0, got)
+        self.assertEqual([60, 60], self.slept)
+
+    def test_the_wait_is_spent_and_then_it_says_so(self):
+        got = self.fetch.wait_for(lambda: 1, 300, 60, clock=self.clock, sleep=self.sleep)
+        self.assertEqual(1, got)
+        self.assertEqual([60, 60, 60, 60, 60], self.slept)
+
+    def test_a_refusal_is_not_waited_out(self):
+        got = self.fetch.wait_for(lambda: 2, 600, 60, clock=self.clock, sleep=self.sleep)
+        self.assertEqual(1, got)
+        self.assertEqual([], self.slept)
+
+
 if __name__ == "__main__":
     unittest.main()
