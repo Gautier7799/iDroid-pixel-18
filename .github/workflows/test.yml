@@ -204,13 +204,20 @@ jobs:
         if: needs.plan.outputs.android == 'true' || needs.plan.outputs.host_py == 'true'
         run: |
           ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
-          mkdir -p build/host/hidden-classes build/host/call-classes
+          mkdir -p build/host/hidden-classes build/host/call-classes build/host/rstub-classes
           javac --release 8 -encoding UTF-8 -Xlint:-options -cp "$ANDROID_JAR" -d build/host/hidden-classes \
             $(find app/hidden-api -name '*.java')
-          CP="$ANDROID_JAR:build/host/hidden-classes"
+          # MainActivity names R.*, and the call chain reaches it through Device: the stand-in is
+          # what lets this step compile the channel instead of stopping at a resource.
+          python3 scripts/r-stub.py --out build/host/rstub/$(echo app/src/dev/gautier7799/pixdroid | sed 's#app/src/##')/R.java >/dev/null
+          javac --release 8 -encoding UTF-8 -Xlint:-options -d build/host/rstub-classes \
+            build/host/rstub/dev/gautier7799/pixdroid/R.java
+          CP="$ANDROID_JAR:build/host/hidden-classes:build/host/rstub-classes"
           for rj in app/libs/runtime/*.jar; do CP="$CP:$rj"; done
           javac --release 8 -encoding UTF-8 -Xlint:-options -sourcepath app/src -cp "$CP" \
-            -d build/host/call-classes app/src/dev/gautier7799/pixdroid/CallLink.java
+            -d build/host/call-classes \
+            app/src/dev/gautier7799/pixdroid/CallLink.java \
+            app/src/dev/gautier7799/pixdroid/CallUi.java
 
       - name: Host Python tests
         if: needs.plan.outputs.host_py == 'true'
