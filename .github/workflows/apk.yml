@@ -132,8 +132,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          rm -rf build/ios && mkdir -p build/ios
-          if ! gh release download "ios-parts-${GITHUB_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
+          # The Codemagic build this push started is still running: the release appears when it
+          # ends, half an hour from now, so this waits the way the API path does.
+          got=""
+          for try in $(seq 1 26); do
+            rm -rf build/ios && mkdir -p build/ios
+            if gh release download "ios-parts-${GITHUB_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
+              got="yes"
+              break
+            fi
+            echo "no release ios-parts-${GITHUB_SHA} yet (try $try of 26)"
+            sleep 120
+          done
+          if [ -z "$got" ]; then
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
