@@ -29,7 +29,7 @@ as the sign of this project.
   repackaged app. Give it a name and an icon of its own.
 - Use a name or a picture so close to iDroid's that people would take your work for the
   project's, or say or suggest that the project made, tested or endorses your work.
-- Publish a changed version under the app's Android package name, `dev.idroid.panel`.
+- Publish a changed version under the app's Android package name, `dev.gautier7799.pixdroid`.
   Android takes the package name as the app's identity: an app with the same name can
   install as an update over the project's own.
 
@@ -40,7 +40,7 @@ Change, before you publish anything built from changed code:
 | What | Where |
 | --- | --- |
 | the app's name | `android:label` in `app/AndroidManifest.xml`, the strings that name the app in `app/res/values*/strings.xml` |
-| the package name | `package` in `app/AndroidManifest.xml`, and the Java package `dev.idroid.panel` |
+| the package name | `package` in `app/AndroidManifest.xml`, and the Java package `dev.gautier7799.pixdroid` |
 | the icon and the boot picture | `tools/gen_logo.py` and what it writes (`app/res/drawable/ic_launcher_*.xml`, `assets/idroid-*.svg`), `BootAnimation.java` |
 
 Questions about using the name or the picture: open an issue.

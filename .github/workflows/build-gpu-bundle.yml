@@ -1,0 +1,18 @@
+# The bundle's job as a workflow of its own, for a caller that wants only it (bundle-macos.yml).
+# The steps live in the action .github/actions/gpu-bundle, which the package's workflow uses
+# directly for its two attempts.
+name: GPU bundle
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/gpu-bundle

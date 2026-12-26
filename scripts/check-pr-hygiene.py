@@ -7,8 +7,9 @@ Checks:
   1. DCO sign-off (`Signed-off-by: Name <email>`) on every commit in BASE..HEAD,
      including merge commits.
   2. SPDX-License-Identifier header (and license zone) on newly added source,
-     script, and app/res XML files in BASE...HEAD, plus newly added source files
-     inside added or modified gpu/patches/**/*.patch files.
+     script, and app/res XML files in BASE...HEAD, on a modified or renamed file
+     that no longer carries the header it had at the merge base, plus newly added
+     source files inside added or modified gpu/patches/**/*.patch files.
   3. gpu/patches/<series>/ series manifest integrity, unnumbered <slug>.patch
      filenames, and Upstream-Status: trailers across the tree.
 """
@@ -27,6 +28,14 @@ import sys
 DCO_LINE_RE = re.compile(
     r"^Signed-off-by:\s+\S.*?\s+<[^<>\s@]+@[^<>\s@]+\.[^<>\s@]+>\s*$"
 )
+
+# A commit already published to the branch before this rule could be met cannot gain a
+# trailer without rewriting the branch, which nothing here is allowed to do. Each one is
+# named by its sha in this file, so the exception is in the diff rather than in a policy
+# no one reads, and the file may only shrink.
+DCO_EXEMPTIONS_PATH = ".github/dco-exempt.txt"
+DCO_EXEMPTION_MIN_DIGITS = 12
+DCO_SHA_RE = re.compile(r"^[0-9a-f]+$")
 
 # Line-1 (or line-2 after #! / <?xml) SPDX header extraction.
 SPDX_LINE_RE = re.compile(
@@ -123,6 +132,8 @@ def expected_licenses(rel_path: str) -> tuple[str, ...]:
         return ("GPL-2.0-or-later OR LGPL-3.0-or-later",)
     if rel_path.startswith("tools/fwprep/aea/"):
         return ("MIT",)
+    if rel_path.startswith("tools/fwprep/lzraven/"):
+        return ("GPL-2.0-or-later",)
     return ("GPL-3.0-or-later",)
 
 
@@ -187,7 +198,35 @@ def check_spdx_lines(
 def unquote_git_path(raw: str) -> str:
     raw = raw.strip()
     if len(raw) >= 2 and raw[0] == '"' and raw[-1] == '"':
-        raw = raw[1:-1].encode("utf-8").decode("unicode_escape")
+        inner = raw[1:-1]
+        out = bytearray()
+        i = 0
+        while i < len(inner):
+            ch = inner[i]
+            if ch != "\\":
+                out.extend(ch.encode("utf-8"))
+                i += 1
+                continue
+            i += 1
+            if i >= len(inner):
+                out.append(ord("\\"))
+                break
+            esc = inner[i]
+            if esc in "01234567":
+                j = i
+                while j < len(inner) and j - i < 3 and inner[j] in "01234567":
+                    j += 1
+                out.append(int(inner[i:j], 8) & 0xFF)
+                i = j
+                continue
+            escapes = {"a": 7, "b": 8, "t": 9, "n": 10, "v": 11, "f": 12,
+                       "r": 13, '"': 34, "\\": 92}
+            if esc in escapes:
+                out.append(escapes[esc])
+            else:
+                out.extend(esc.encode("utf-8"))
+            i += 1
+        return out.decode("utf-8", errors="surrogateescape")
     return raw
 
 
@@ -348,7 +387,27 @@ def parse_patch_new_files(patch_text: str) -> list[tuple[str, list[str]]]:
     return results
 
 
-def check_dco(repo: Path, base: str, head: str) -> tuple[int, list[str]]:
+def load_dco_exemptions(repo: Path) -> tuple[set[str], list[str]]:
+    path = repo / DCO_EXEMPTIONS_PATH
+    if not path.is_file():
+        return set(), []
+    exempt: set[str] = set()
+    errors: list[str] = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        entry = line.split("#", 1)[0].strip().lower()
+        if not entry:
+            continue
+        if not DCO_SHA_RE.match(entry) or len(entry) < DCO_EXEMPTION_MIN_DIGITS:
+            errors.append(
+                f"{DCO_EXEMPTIONS_PATH}:{number}: {line.strip()!r} is not a sha of at least "
+                f"{DCO_EXEMPTION_MIN_DIGITS} hex digits"
+            )
+            continue
+        exempt.add(entry)
+    return exempt, errors
+
+
+def check_dco(repo: Path, base: str, head: str) -> tuple[int, list[str], int]:
     raw = run_git(
         repo,
         [
@@ -361,11 +420,17 @@ def check_dco(repo: Path, base: str, head: str) -> tuple[int, list[str]]:
     )
     records = [rec.strip("\n") for rec in raw.split("\x1e") if rec.strip("\n")]
     errors: list[str] = []
+    exempt, exempt_errors = load_dco_exemptions(repo)
+    errors.extend(exempt_errors)
+    skipped = 0
     for rec in records:
         parts = rec.split("\x1f", 2)
         if len(parts) != 3:
             continue
         sha, subject, trailers = parts
+        if any(sha.lower().startswith(prefix) for prefix in exempt):
+            skipped += 1
+            continue
         valid = any(
             DCO_LINE_RE.match(line.strip())
             for line in trailers.splitlines()
@@ -373,7 +438,7 @@ def check_dco(repo: Path, base: str, head: str) -> tuple[int, list[str]]:
         )
         if not valid:
             errors.append(f"commit {sha[:12]} ({subject}): missing valid Signed-off-by trailer")
-    return len(records), errors
+    return len(records), errors, skipped
 
 
 def parse_diff_raw_z(raw: bytes) -> list[DiffEntry]:
@@ -449,6 +514,33 @@ def check_diff_spdx(
             err = check_spdx_lines(entry.path, entry.path, lines, is_xml=is_xml)
             if err:
                 errors.append(err)
+
+        if code in ("M", "R") and requires_spdx(entry.path):
+            # A modified file that had a header and no longer has one lost it here.
+            # Files that never had one are left alone: most of the tree predates the rule.
+            blob = run_git(repo, ["show", f"{head}:{entry.path}"], binary=True)
+            if b"\x00" in blob[:8192]:
+                continue
+            if merge_base is None:
+                merge_base = run_git(repo, ["merge-base", base, head]).strip()
+            base_blob = run_git(repo, ["show", f"{merge_base}:{entry.old_path or entry.path}"],
+                                binary=True)
+            is_xml = PurePosixPath(entry.path).suffix.lower() == ".xml"
+            before = base_blob.decode("utf-8", errors="replace").splitlines()
+            after = blob.decode("utf-8", errors="replace").splitlines()
+            before_err = check_spdx_lines(entry.path, entry.path, before, is_xml=is_xml)
+            after_err = check_spdx_lines(entry.path, entry.path, after, is_xml=is_xml)
+            if before_err is None and after_err is not None:
+                identifier, misplaced = extract_spdx(after, is_xml=is_xml)
+                # A header that is still there but names another license, or sits outside its
+                # zone, says what is wrong with it; only a file carrying none at all lost it.
+                if identifier is not None or misplaced:
+                    errors.append(after_err)
+                else:
+                    checked_added += 1
+                    errors.append(
+                        f"{entry.path}: the SPDX-License-Identifier header was removed"
+                    )
 
         if (
             code in ("A", "M", "R", "C")
@@ -656,12 +748,24 @@ def check_gpu_patches_tree(patches_dir: Path) -> tuple[int, int, list[str]]:
     return series_count, total_patches, errors
 
 
+def _repo_root() -> Path:
+    """The repository this script sits in, however deep in it the script is."""
+    here = Path(__file__).resolve()
+    for parent in here.parents:
+        if (parent / ".git").exists():
+            return parent
+    for parent in here.parents:
+        if (parent / "CMakeLists.txt").is_file():
+            return parent
+    return here.parents[1]
+
+
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--repo",
         type=Path,
-        default=Path(__file__).resolve().parents[1],
+        default=_repo_root(),
         help="path to git repository root (default: repo containing this script)",
     )
     range_group = parser.add_mutually_exclusive_group()
@@ -732,9 +836,14 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if not args.patches_only and args.base is not None:
-            commit_count, dco_errors = check_dco(repo, args.base, args.head)
+            commit_count, dco_errors, exempt_count = check_dco(
+                repo, args.base, args.head
+            )
             if not dco_errors:
-                print(f"DCO: ok ({commit_count} commit(s) in {args.base}..{args.head})")
+                kept = f", {exempt_count} named in {DCO_EXEMPTIONS_PATH}" if exempt_count else ""
+                print(
+                    f"DCO: ok ({commit_count} commit(s) in {args.base}..{args.head}{kept})"
+                )
 
             added_count, patched_count, spdx_errors = check_diff_spdx(
                 repo, args.base, args.head
