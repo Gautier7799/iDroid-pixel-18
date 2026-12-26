@@ -3,8 +3,13 @@
 package dev.gautier7799.pixdroid;
 
 import android.app.Activity;
+import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
+import android.net.Uri;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
 import android.text.InputType;
 import android.util.TypedValue;
 import android.view.Gravity;
@@ -33,6 +38,12 @@ final class CallUi {
     private final EditText typed;
     private final Button answer;
     private final Button end;
+    private final Button permissions;
+    private final Handler main = new Handler(Looper.getMainLooper());
+    private final Runnable notStarted = () -> {
+        if (!CallLink.STATE_IDLE.equals(CallLink.lastState()) && !CallLink.lastState().isEmpty()) return;
+        say("لم تبدأ المكالمة: قد لا يوجد حساب اتصال في النظام (PhoneAccount)");
+    };
 
     private final CallLink.Listener listener = new CallLink.Listener() {
         @Override public void onCallState(String callState, String number, boolean incoming) {
@@ -96,6 +107,11 @@ final class CallUi {
         end.setOnClickListener(v -> hang());
         buttons.addView(end);
 
+        permissions = button("منح أذونات المكالمات", Color.parseColor("#FF9F0A"));
+        permissions.setVisibility(View.GONE);
+        permissions.setOnClickListener(v -> askOrOpen());
+        sheet.addView(permissions);
+
         Button close = button("✕", Color.parseColor("#3A3A3C"));
         close.setOnClickListener(v -> sheet.setVisibility(View.GONE));
         buttons.addView(close);
@@ -106,8 +122,12 @@ final class CallUi {
         openParams.rightMargin = dp(16);
         openParams.bottomMargin = dp(120);
         open.setOnClickListener(v -> {
-            sheet.setVisibility(sheet.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
-            if (sheet.getVisibility() == View.VISIBLE) typed.requestFocus();
+            boolean shown = sheet.getVisibility() == View.VISIBLE;
+            sheet.setVisibility(shown ? View.GONE : View.VISIBLE);
+            if (!shown) {
+                typed.requestFocus();
+                refreshPermissions();
+            }
         });
         root.addView(open, openParams);
     }
@@ -145,11 +165,48 @@ final class CallUi {
         return Math.round(value * activity.getResources().getDisplayMetrics().density);
     }
 
+    /** What a call still lacks, said where the buttons are. */
+    private void refreshPermissions() {
+        boolean dial = CallLink.granted(activity);
+        boolean answer = CallControl.allowed(activity);
+        boolean hear = CallLink.listening(activity);
+        if (dial && answer && hear) {
+            permissions.setVisibility(View.GONE);
+            return;
+        }
+        String missing = !dial ? "الاتصال" : !answer ? "الرد والإنهاء" : "قراءة حالة المكالمة";
+        permissions.setText("منح إذن " + missing);
+        permissions.setVisibility(dial && answer && hear ? View.GONE : View.VISIBLE);
+    }
+
+    /** Asks again when the system will still ask, and opens the app's settings when it will not. */
+    private void askOrOpen() {
+        if (CallLink.canAsk(activity)) {
+            CallLink.ask(activity);
+            say("وافق على الأذونات ثم اضغط اتصال");
+            return;
+        }
+        say("الأذونات مرفوضة نهائياً: فعّلها من إعدادات التطبيق");
+        try {
+            Intent settings = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                    Uri.fromParts("package", activity.getPackageName(), null));
+            settings.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            activity.startActivity(settings);
+        } catch (RuntimeException e) {
+            say("افتح إعدادات التطبيق وفعّل إذن الهاتف");
+        }
+    }
+
     /** Asks Telecom for the number typed, and says why if it would not be asked. */
     private void place() {
         String refusal = CallControl.dial(activity, typed.getText().toString());
         if (refusal.isEmpty()) {
             say("جارٍ الاتصال…");
+            // Telecom taking the request is not the call starting: no PhoneAccount, and nothing
+            // happens. What the radio reports is the answer, so ask for it, and say so if it never
+            // comes.
+            main.removeCallbacks(notStarted);
+            main.postDelayed(notStarted, 9000);
             return;
         }
         if (CallControl.REFUSED_PERMISSION.equals(refusal)) CallLink.ask(activity);
@@ -181,6 +238,7 @@ final class CallUi {
 
     /** What the phone reports, as the sheet shows it. */
     private void show(String callState, String number, boolean incoming) {
+        main.removeCallbacks(notStarted);
         if (CallLink.STATE_IDLE.equals(callState)) {
             state.setText("لا مكالمة");
             answer.setVisibility(View.GONE);

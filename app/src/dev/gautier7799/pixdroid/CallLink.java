@@ -54,6 +54,11 @@ final class CallLink {
     private CallLink() {
     }
 
+    /** What the phone is doing now, as the last state told to the guest and the sheet. */
+    static String lastState() {
+        return lastState;
+    }
+
     static boolean granted(Context c) {
         return c.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
     }
@@ -61,6 +66,16 @@ final class CallLink {
     /** Whether the radio will report calls to this app at all. */
     static boolean listening(Context c) {
         return c.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Whether the system will still show the dialog, or the answer is "no" for good. */
+    static boolean canAsk(Activity a) {
+        for (String permission : NEEDED) {
+            if (a.checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED) continue;
+            if (a.shouldShowRequestPermissionRationale(permission)) return true;
+        }
+        // Never asked yet: the dialog is still coming.
+        return !a.getSharedPreferences("panel", Context.MODE_PRIVATE).getBoolean(ASKED, false);
     }
 
     /** Asks for what a call needs, once, and only for what is still missing. */
