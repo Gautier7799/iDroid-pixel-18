@@ -9,6 +9,7 @@ the refusals, in the files that do the work.
 """
 
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -18,9 +19,9 @@ CODEMAGIC = (ROOT / "codemagic.yaml").read_text()
 PARTS = (ROOT / ".github/actions/ios-parts/action.yml").read_text()
 
 
-def digest(commit):
+def parts_digest(repo, commit):
     out = subprocess.run([str(ROOT / "scripts/ios-parts-sources.sh"), commit],
-                         cwd=ROOT, capture_output=True, text=True, check=True)
+                         cwd=repo, capture_output=True, text=True, check=True)
     return out.stdout.strip()
 
 
@@ -43,10 +44,33 @@ class Pipeline(unittest.TestCase):
             self.assertIn(part, PARTS)
 
     def test_the_sources_of_the_parts_are_named_not_guessed(self):
-        # Two commits that differ only in workflow files have the same parts sources, and the
-        # old pre-call one does not: this is the check the reuse step makes.
-        self.assertEqual(digest("f7aa8282"), digest("HEAD"))
-        self.assertNotEqual(digest("d7254844"), digest("HEAD"))
+        """A workflow-only change is the same parts; a change to a compiled file is not."""
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            def put(path, text):
+                f = repo / path
+                f.parent.mkdir(parents=True, exist_ok=True)
+                f.write_text(text)
+            def git(*args):
+                subprocess.run(["git", "-C", str(repo), *args], check=True,
+                               capture_output=True, text=True)
+            git("init", "-q")
+            git("config", "user.email", "t@example.com")
+            git("config", "user.name", "t")
+            put("guest/telephony/ct_call.m", "one\n")
+            put("guest/sms/test.m", "unused\n")
+            put("scripts/build-telephony.sh", "echo\n")
+            put(".github/workflows/apk.yml", "a\n")
+            git("add", "-A"); git("commit", "-qm", "base")
+            put(".github/workflows/apk.yml", "b\n")
+            git("add", "-A"); git("commit", "-qm", "workflow only")
+            self.assertEqual(parts_digest(repo, "HEAD"), parts_digest(repo, "HEAD~1"))
+            put("guest/sms/test.m", "still unused\n")
+            git("add", "-A"); git("commit", "-qm", "sms only")
+            self.assertEqual(parts_digest(repo, "HEAD"), parts_digest(repo, "HEAD~2"))
+            put("guest/telephony/ct_call.m", "two\n")
+            git("add", "-A"); git("commit", "-qm", "a compiled file")
+            self.assertNotEqual(parts_digest(repo, "HEAD"), parts_digest(repo, "HEAD~1"))
 
     def test_a_reused_archive_has_to_have_this_commit_s_sources(self):
         self.assertIn("scripts/ios-parts-sources.sh \"$GITHUB_SHA\"", APK)
