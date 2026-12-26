@@ -262,19 +262,11 @@ jobs:
     # queue drops is cancelled, not failed, and GitHub answers cancelled() true for the jobs
     # that follow one, so this is always() and asks the results it needs itself: the kept parts
     # ios-kept has just found are everything the build takes from the Mac.
-    # A Mac that never answered is not a reason to have no APK: the build takes the newest parts
-    # that exist and says so. A Mac whose parts failed to build is: a failure is a fact about this
-    # commit, and no older binary is allowed to stand in for it.
-    if: >-
-      always() && needs.ios-kept.result == 'success'
-      && needs.ios.result != 'failure' && needs.ios-macos.result != 'failure'
-      && needs.ios-retry.result != 'failure' && needs.ios-retry-2.result != 'failure'
-      && (needs.ios.result == 'success' || needs.ios.result == 'skipped'
-          || needs.ios-macos.result == 'success'
-          || needs.ios-retry.result == 'success' || needs.ios-retry-2.result == 'success'
-          || needs.ios-kept.outputs.hit == 'true'
-          || needs.ios.result == 'cancelled' || needs.ios-macos.result == 'cancelled'
-          || needs.ios-retry.result == 'cancelled' || needs.ios-retry-2.result == 'cancelled')
+    # A Mac that never answered is not a reason to have no APK, and a Mac that failed is: the two
+    # are told apart in the first step, where a failure in the needs stops the build and a
+    # cancellation is left to the step that takes the newest parts that exist. Asking that of one
+    # condition here was tried on 2026-12-26 and the job skipped itself instead (run 51985103073).
+    if: always() && needs.ios-kept.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
@@ -384,8 +376,11 @@ jobs:
         with:
           path: build/ios
           key: ${{ needs.ios-kept.outputs.key }}
+      # Nothing to download when no Mac job ran at all: the parts step below then takes the
+      # newest ones that exist, and the job must not end here for a missing artifact.
       - uses: actions/download-artifact@v8
         if: steps.kept.outputs.cache-hit != 'true'
+        continue-on-error: true
         with:
           name: ios
           path: build/ios
@@ -430,6 +425,14 @@ jobs:
           tar -xf build/ios/ios.tar -C build
           test -f build/guest-cellular/idroid-cellular
           tar -tf build/ios/ios.tar | cut -d/ -f1-3 | sort -u
+
+      # A failure in the needs is a fact about this commit: a Mac that could not build its parts
+      # must not be papered over with older binaries. A cancellation is not a fact about it.
+      - name: A Mac that failed to build the parts stops the build here
+        if: contains(join(needs.*.result, ','), 'failure')
+        run: |
+          echo "::error::a Mac job failed: this commit's guest parts were not built, and an older binary will not stand in for them"
+          exit 1
 
       - name: GPU library
         if: steps.gpu-dist.outputs.cache-hit != 'true'
