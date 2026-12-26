@@ -122,12 +122,39 @@ jobs:
             fi
           done
           echo "hit=false" >> "$GITHUB_OUTPUT"
+      # Two commits whose parts sources are the same build the same parts: the digest is the files
+      # the ios job compiles (scripts/ios-parts-sources.sh), not a guess about the diff. On
+      # 2026-12-26 f7aa8282 and e00bd0e0 differed only in workflow files, and the parts of the one
+      # were used for the other instead of waiting for a Mac that might not answer.
+      - name: Parts of a commit whose sources are this commit's
+        id: samesources
+        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ours=$(scripts/ios-parts-sources.sh "$GITHUB_SHA")
+          for row in $(gh run list --workflow apk.yml --limit 20 --json databaseId,headSha \
+                       -q '.[] | "\(.databaseId):\(.headSha)"'); do
+            id=${row%%:*}; sha=${row#*:}
+            [ "$sha" = "$GITHUB_SHA" ] && continue
+            git fetch --depth=1 -q origin "$sha" 2>/dev/null || continue
+            theirs=$(scripts/ios-parts-sources.sh FETCH_HEAD) || continue
+            [ "$ours" = "$theirs" ] || continue
+            rm -rf build/ios && mkdir -p build/ios
+            if gh run download "$id" -n ios -D build/ios 2>/dev/null && [ -f build/ios/ios.tar ]; then
+              echo "the parts of $sha are this commit's parts: same sources ($ours)"
+              echo "hit=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "hit=false" >> "$GITHUB_OUTPUT"
+
       # The same push starts a Codemagic build (codemagic.yaml). When that build publishes the
       # archive to a release named after this commit, no secret is needed on this side: the tag is
       # the commit, the archive's own SHA-256 is beside it, and every part must be inside it.
       - name: Parts of this commit, from its release asset
         id: release_asset
-        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true'
+        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && steps.samesources.outputs.hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -170,7 +197,7 @@ jobs:
       # It is read in the step, which ends at once when there is none.
       - name: Parts of this commit, from Codemagic
         id: codemagic
-        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && steps.release_asset.outputs.hit != 'true'
+        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && steps.release_asset.outputs.hit != 'true' && steps.samesources.outputs.hit != 'true'
         env:
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           CODEMAGIC_APP_ID: ${{ vars.CODEMAGIC_APP_ID }}
@@ -192,7 +219,7 @@ jobs:
       - name: The archive carries every part
         id: verify
         run: |
-          if [ "${{ steps.kept.outputs.cache-hit }}" != "true" ] && [ "${{ steps.parts.outputs.hit }}" != "true" ] && [ "${{ steps.release_asset.outputs.hit }}" != "true" ] && [ "${{ steps.codemagic.outputs.hit }}" != "true" ]; then
+          if [ "${{ steps.kept.outputs.cache-hit }}" != "true" ] && [ "${{ steps.parts.outputs.hit }}" != "true" ] && [ "${{ steps.samesources.outputs.hit }}" != "true" ] && [ "${{ steps.release_asset.outputs.hit }}" != "true" ] && [ "${{ steps.codemagic.outputs.hit }}" != "true" ]; then
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -205,6 +232,14 @@ jobs:
             fi
           done
           echo "hit=true" >> "$GITHUB_OUTPUT"
+
+      # `build` takes the parts from this run's ios artifact: a Mac job uploads it when it builds
+      # them, and this job uploads it when it found them elsewhere.
+      - uses: actions/upload-artifact@v7
+        if: steps.verify.outputs.hit == 'true' && steps.samesources.outputs.hit == 'true'
+        with:
+          name: ios
+          path: build/ios
 
   # xcode-27, not macos-26: every ios job asked for macos-26 waited fifteen minutes with no
   # runner and was cancelled - thirteen runs in a row on 2026-12-24 - while the guest's programs
@@ -513,6 +548,15 @@ jobs:
           fi
           echo "$KEYSTORE" | base64 --decode > build/debug.keystore
           echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      # git counts the commits, and this branch's count is under the code a phone already has:
+      # Android refuses that as a downgrade. 1665 is the floor the owner set; the check stays.
+      - name: The version code the phone will accept
+        run: |
+          N=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+          CODE=$(( N > 1665 ? N : 1665 ))
+          echo "VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "version code $CODE (commits $N, floor 1665)"
 
       - name: APK
         id: apk

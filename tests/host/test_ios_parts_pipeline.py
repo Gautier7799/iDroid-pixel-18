@@ -8,6 +8,7 @@ code, and nothing in the app would say so. This file pins the three ways an arch
 the refusals, in the files that do the work.
 """
 
+import subprocess
 import unittest
 from pathlib import Path
 
@@ -15,6 +16,12 @@ ROOT = Path(__file__).resolve().parents[2]
 APK = (ROOT / ".github/workflows/apk.yml").read_text()
 CODEMAGIC = (ROOT / "codemagic.yaml").read_text()
 PARTS = (ROOT / ".github/actions/ios-parts/action.yml").read_text()
+
+
+def digest(commit):
+    out = subprocess.run([str(ROOT / "scripts/ios-parts-sources.sh"), commit],
+                         cwd=ROOT, capture_output=True, text=True, check=True)
+    return out.stdout.strip()
 
 
 class Pipeline(unittest.TestCase):
@@ -34,6 +41,26 @@ class Pipeline(unittest.TestCase):
                      "guest-dns", "guest-location", "guest-telephony", "guest-cellular"):
             self.assertIn(part, APK)
             self.assertIn(part, PARTS)
+
+    def test_the_sources_of_the_parts_are_named_not_guessed(self):
+        # Two commits that differ only in workflow files have the same parts sources, and the
+        # old pre-call one does not: this is the check the reuse step makes.
+        self.assertEqual(digest("f7aa8282"), digest("HEAD"))
+        self.assertNotEqual(digest("d7254844"), digest("HEAD"))
+
+    def test_a_reused_archive_has_to_have_this_commit_s_sources(self):
+        self.assertIn("scripts/ios-parts-sources.sh \"$GITHUB_SHA\"", APK)
+        self.assertIn("scripts/ios-parts-sources.sh FETCH_HEAD", APK)
+        self.assertIn('[ "$ours" = "$theirs" ] || continue', APK)
+        # What it found is handed to `build` as this run's artifact.
+        self.assertIn("name: ios", APK)
+
+    def test_the_version_code_goes_over_what_a_phone_already_has(self):
+        self.assertIn("CODE=$(( N > 1665 ? N : 1665 ))", APK)
+        self.assertIn('echo "VERSION_CODE=$CODE" >> "$GITHUB_ENV"', APK)
+        # And the check that the APK can install over the installed one is still there.
+        self.assertIn("scripts/check-apk-upgrade.py", APK)
+        self.assertIn("--over", APK)
 
     def test_the_parts_are_waited_for_where_the_wait_costs_nothing(self):
         # ios-kept looks once: the Mac jobs start the moment it ends, and a wait there would
