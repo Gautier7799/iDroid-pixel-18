@@ -61,6 +61,12 @@ class CallContract(unittest.TestCase):
         # CallLink's state() is the one place an event becomes a state, and it names every state
         # the protocol documents.
         mapping = set(re.findall(r'return "([a-z]+)";', CALL_LINK))
+        # The idle state may come back through its constant: resolve it rather than insist on a
+        # literal, so the one place that names it stays the one place.
+        idle = re.search(r'static final String STATE_IDLE = "([a-z]+)";', CALL_LINK)
+        self.assertIsNotNone(idle, "CallLink lost STATE_IDLE")
+        if re.search(r'return STATE_IDLE;', CALL_LINK):
+            mapping.add(idle.group(1))
         self.assertEqual({"ringing", "offhook", "answered", "idle"}, mapping)
         for state in STATES:
             self.assertIn('"%s"' % state, PROTOCOL)

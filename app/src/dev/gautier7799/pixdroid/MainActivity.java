@@ -468,6 +468,10 @@ public final class MainActivity extends Activity {
                 android.widget.FrameLayout.LayoutParams.WRAP_CONTENT);
         overlayParams.gravity = android.view.Gravity.TOP | android.view.Gravity.CENTER_HORIZONTAL;
         root.addView(performance, overlayParams);
+        // The phone's calls, reachable from this screen on every device: the guest's Phone app
+        // asks for one over the socket, and a call that arrives while the guest is up is answered
+        // or ended here, with Telecom doing it.
+        root.addView(CallUi.attach(this));
         setContentView(root);
         if (device == Device.PHONE && hasPip(this)) panel.onLayout(this::updatePip);
         if (Build.VERSION.SDK_INT >= 30) installImmersiveInsetsListener();

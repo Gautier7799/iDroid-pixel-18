@@ -12,6 +12,8 @@ import android.util.Log;
 import org.json.JSONObject;
 
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.List;
 
 /**
  * Calls between the guest and the phone, both ways: the guest asks for a call to be placed,
@@ -20,6 +22,23 @@ import java.nio.charset.StandardCharsets;
  * a call on the guest's side, and nothing here draws one.
  */
 final class CallLink {
+    /** What the phone is doing, for whatever draws it: the sheet in PixeliDroid, and the guest. */
+    interface Listener {
+        void onCallState(String state, String number, boolean incoming);
+    }
+
+    /**
+     * The permissions a call needs, each for a different reason: CALL_PHONE places one,
+     * ANSWER_PHONE_CALLS answers and ends one, and READ_PHONE_STATE is what makes the radio report
+     * the calls at all - without it PhoneStateListener is silent, so an incoming call never reaches
+     * the screen it was meant for.
+     */
+    private static final String[] NEEDED = {
+            Manifest.permission.CALL_PHONE,
+            Manifest.permission.ANSWER_PHONE_CALLS,
+            Manifest.permission.READ_PHONE_STATE,
+    };
+
     private static final String TAG = "PixdroidCall";
     static final int REQUEST = 45;
     private static final String ASKED = "call_asked";
@@ -27,6 +46,7 @@ final class CallLink {
     static final String STATE_IDLE = "idle";
 
     private static Context context;
+    private static volatile Listener listener;
     private static volatile String lastState = "";
     private static volatile String lastNumber = "";
     private static volatile boolean lastIncoming;
@@ -38,15 +58,33 @@ final class CallLink {
         return c.checkSelfPermission(Manifest.permission.CALL_PHONE) == PackageManager.PERMISSION_GRANTED;
     }
 
-    /** Asks for CALL_PHONE, once the system still explains a refusal. */
+    /** Whether the radio will report calls to this app at all. */
+    static boolean listening(Context c) {
+        return c.checkSelfPermission(Manifest.permission.READ_PHONE_STATE) == PackageManager.PERMISSION_GRANTED;
+    }
+
+    /** Asks for what a call needs, once, and only for what is still missing. */
     static void ask(Activity a) {
-        if (granted(a)) return;
+        List<String> missing = new ArrayList<>();
+        for (String permission : NEEDED) {
+            if (a.checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) missing.add(permission);
+        }
+        if (missing.isEmpty()) return;
         SharedPreferences prefs = a.getSharedPreferences("panel", Context.MODE_PRIVATE);
         boolean settled = prefs.getBoolean(ASKED, false)
-                && !a.shouldShowRequestPermissionRationale(Manifest.permission.CALL_PHONE);
+                && !a.shouldShowRequestPermissionRationale(missing.get(0));
         if (settled) return;
         prefs.edit().putBoolean(ASKED, true).apply();
-        a.requestPermissions(new String[] {Manifest.permission.CALL_PHONE}, REQUEST);
+        a.requestPermissions(missing.toArray(new String[0]), REQUEST);
+    }
+
+    /** Points the call state at what draws it, and says where the phone already is. */
+    static void setListener(Listener l) {
+        listener = l;
+        String state = lastState;
+        if (l != null && !state.isEmpty() && !STATE_IDLE.equals(state)) {
+            l.onCallState(state, lastNumber, lastIncoming);
+        }
     }
 
     static void start(Context c) {
@@ -141,6 +179,14 @@ final class CallLink {
         lastState = state;
         lastNumber = number;
         lastIncoming = incoming;
+        Listener l = listener;
+        if (l != null) {
+            try {
+                l.onCallState(state, number, incoming);
+            } catch (RuntimeException e) {
+                Log.w(TAG, "call listener threw: " + e);
+            }
+        }
         try {
             JSONObject json = new JSONObject();
             json.put("state", state);
