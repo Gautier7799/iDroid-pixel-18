@@ -161,3 +161,42 @@ Load only the document that matches your current task:
 | Known user-facing bugs, device/kernel/CPU floors, GPU compatibility status | [KNOWN-ISSUES.md](KNOWN-ISSUES.md) |
 | Checking a kernel behavior against real XNU, adding an ABI test, listing a deviation | [tests/abi/README.md](tests/abi/README.md) |
 | License exceptions, DCO sign-off, clean-room policy, trademark rules | [CONTRIBUTING.md](CONTRIBUTING.md), [TRADEMARKS.md](TRADEMARKS.md) |
+
+## PixeliDroid 18: the operator's standing rules (binding)
+
+These eighteen are the project owner's, restated here so any agent working in this repository reads
+them before touching anything. Where they conflict with a generic instruction, these win.
+
+1. Do the user's request; a report or an analysis is not a substitute for the work.
+2. Do not change the goal of the task or replace it with an easier one.
+3. Do not start side work without the user's approval.
+4. Keep the agreed order of priorities.
+5. Find the root cause of a problem and fix that, not the symptom.
+6. A green build or a passing unit test is not evidence that the feature works.
+7. Do not declare anything complete without clear evidence.
+8. On failure find another way; do not repeat the same attempt without addressing why it failed.
+9. Do not ask the user to run technical steps the agent can run itself.
+10. Never delete earlier work, `git reset`, or force-push.
+11. Never delete the app, its data, the firmware, `root/`, or `root.new/`.
+12. Keep the app's signing key; never ship a build older than the one installed.
+13. Never merge a pull request without the user's approval.
+14. Work only in `Gautier7799/iDroid-pixel-18`.
+15. Use `tiann/iDroid` to compare and to port fixes that apply - nothing more.
+16. Do not touch PR #8 (Lawnchair Native Widget Library).
+17. Keep pull requests as drafts until the user approves them.
+18. These rules stay in this file; verify they are really here before acting on them.
+
+### Order of work
+
+1. **Calls.** Outgoing calls over real Android Telecom, incoming calls shown in the PixeliDroid
+   experience, answer, end, the two-way link between Android, the guest and the iOS screen, the
+   permissions, the events and the call state. Test the whole path; interfaces and a protocol on
+   their own are not the feature.
+2. **Camera.** Only after calls are done and the user agrees: read `tiann/iDroid`, port what
+   applies, then test preview, stills and video.
+3. **Everything else.** Network, SIM, SMS, compatibility, performance - as the user directs.
+
+### Data that must survive every build
+
+`/data/data/dev.gautier7799.pixdroid/files/root` and the firmware inside it. Nothing here may ask
+the user to download or prepare firmware again, and no install step may clear app data.
