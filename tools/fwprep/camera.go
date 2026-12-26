@@ -59,8 +59,9 @@ func profileLensName(unique string) string {
 }
 
 func cameraCmd(args []string) error {
-	if len(args) != 3 {
-		return fmt.Errorf("camera needs ROOT PROVIDER CAPABILITIES.json")
+	withMic := len(args) == 4 && args[3] == "-microphone"
+	if len(args) != 3 && !withMic {
+		return fmt.Errorf("camera needs ROOT PROVIDER CAPABILITIES.json [-microphone]")
 	}
 	var lenses map[string]cameraLens
 	inventory, err := os.ReadFile(args[2])
@@ -93,7 +94,7 @@ func cameraCmd(args []string) error {
 	if err != nil {
 		return err
 	}
-	profile, err := configureCameraProfile(source, lenses)
+	profile, err := configureCameraProfile(source, lenses, withMic)
 	if err != nil {
 		return err
 	}
@@ -125,16 +126,25 @@ func cameraCmd(args []string) error {
 	if err = defaultCameraEncoding(root); err != nil {
 		return err
 	}
+	// The D27 guest selects robust panorama without a working robust processor.
+	// Its high-resolution result then lacks CropRect and Camera crashes on stop.
+	// Use the standard assembler for the bridged stream.
+	if path == filepath.Join(root, cameraProfile) && lenses["Back Camera"].Width > 0 {
+		if err = seedCameraPreference(root, "com.apple.act.plist", "robustPano.enable", false); err != nil {
+			return err
+		}
+	}
 	return publishCameraServices(filepath.Join(root, registryDir, registryFile))
 }
 
-func configureCameraProfile(source []byte, lenses map[string]cameraLens) ([]byte, error) {
+func configureCameraProfile(source []byte, lenses map[string]cameraLens, withMic bool) ([]byte, error) {
 	var profile map[string]any
 	if _, err := plist.Unmarshal(source, &profile); err != nil {
 		return nil, err
 	}
 	devices, _ := profile["AVCaptureDevices"].([]any)
 	var active []any
+	var microphone map[string]any
 	seen := map[string]bool{}
 	// The back camera's preset names, which the ultra wide device takes where it has none.
 	backPresets := map[string]any{}
@@ -142,6 +152,8 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens) ([]byte
 	for _, entry := range devices {
 		device, _ := entry.(map[string]any)
 		switch unique, _ := device["uniqueName"].(string); unique {
+		case "Microphone":
+			microphone = device
 		case "Back Camera":
 			multi, _ := device["MultiStream"].(map[string]any)
 			backPresets, _ = multi["AVCaptureSessionPresets"].(map[string]any)
@@ -199,8 +211,45 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens) ([]byte
 			f := video
 			if strings.Contains(p, "Photo") {
 				f = format
+			} else {
+				// Keep the physical stream across resolution changes, but give
+				// each explicit preset its own output geometry (#2658, #3452).
+				for _, size := range [][2]int{{640, 480}, {1920, 1080}, {3840, 2160}} {
+					w, h := size[0], size[1]
+					key := fmt.Sprintf("%dx%d", w, h)
+					if strings.HasSuffix(p, key) && lens.Width >= w && lens.Height >= h {
+						f = key
+						formats[f] = map[string]any{"Width": w, "Height": h, "CaptureStreamFormat": format, "MaxFrameRateOverride": 30}
+						break
+					}
+				}
 			}
 			presets[p] = map[string]any{"DeviceFormat": f, "MinFrameRate": 15, "MaxFrameRate": 30}
+		}
+		// ARKit world tracking selects a 4:3 MultiCam-capable back-camera format
+		// (1920x1440 or 1440x1080 at 30 fps) from AVCaptureDeviceFormats.
+		if name == "Back Camera" {
+			for _, size := range [][2]int{{1920, 1440}, {1440, 1080}} {
+				w, h := size[0], size[1]
+				if lens.Width < w || lens.Height < h {
+					continue
+				}
+				key := fmt.Sprintf("%dx%d", w, h)
+				if existing, ok := formats[key].(map[string]any); ok {
+					existing["MultiCamSupported"] = true
+				} else {
+					formats[key] = map[string]any{
+						"Width":                w,
+						"Height":               h,
+						"CaptureStreamFormat":  format,
+						"MaxFrameRateOverride": 30,
+						"MultiCamSupported":    true,
+					}
+				}
+			}
+		}
+		if _, ok := device["visionDataDeliverySupported"]; ok {
+			device["visionDataDeliverySupported"] = false
 		}
 		device["stillImageNoiseReductionAndFusionScheme"] = 0
 		device["MultiStream"] = map[string]any{"AVCaptureSessionPresets": presets, "AVCaptureDeviceFormats": formats,
@@ -232,6 +281,11 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens) ([]byte
 	if len(active) == 0 || len(active) != want {
 		return nil, fmt.Errorf("no matching D27 profile for the available lenses")
 	}
+	// Camera needs the firmware audio presets to create its AVCaptureDeviceInput.
+	// With no HAL input, advertising it stalls video capture at audio session startup.
+	if withMic && microphone != nil {
+		active = append(active, microphone)
+	}
 	profile["AVCaptureDevices"] = active
 	// Trim the firmware's large initial camera memory pools and turn off Apple-ISP/Neural
 	// effects (Portrait blur/lighting, SemanticRendering, SoftISP, SmartCamera) that the
@@ -248,14 +302,16 @@ func configureCameraProfile(source []byte, lenses map[string]cameraLens) ([]byte
 			"ReactionEffectsSupported", "StudioLightingSupported",
 			"smartCameraSupported", "softISPSupported",
 			"livePhotoVitalityScoringSupported", "objectDetectionSupported",
-			"faceTrackingSupported",
+			"faceTrackingSupported", "visionDataDeliverySupported",
 		} {
 			if _, ok := common[k]; ok {
 				common[k] = false
 			}
 		}
-		if _, ok := common["SemanticRenderingVersion"]; ok {
-			common["SemanticRenderingVersion"] = 0
+		for _, k := range []string{"SemanticRenderingVersion", "SWFRVersion", "DCProcessorVersion"} {
+			if _, ok := common[k]; ok {
+				common[k] = 0
+			}
 		}
 	}
 	return plist.Marshal(profile, plist.BinaryFormat)
@@ -275,7 +331,11 @@ func writeCameraFile(path string, data []byte) error {
 // The D27 software capture path can encode JPEG. Only seed the default when
 // the guest user has not already selected a capture format.
 func defaultCameraEncoding(root string) error {
-	path := filepath.Join(root, "private/var/mobile/Library/Preferences/com.apple.camera.plist")
+	return seedCameraPreference(root, "com.apple.camera.plist", "CAMUserPreferenceCaptureEncodingBehavior", 1)
+}
+
+func seedCameraPreference(root, file, key string, value any) error {
+	path := filepath.Join(root, "private/var/mobile/Library/Preferences", file)
 	prefs := map[string]any{}
 	raw, err := os.ReadFile(path)
 	if err == nil {
@@ -285,13 +345,15 @@ func defaultCameraEncoding(root string) error {
 	} else if !os.IsNotExist(err) {
 		return err
 	}
-	if _, ok := prefs["CAMUserPreferenceCaptureEncodingBehavior"]; ok {
+	if _, ok := prefs[key]; ok {
 		return nil
 	}
-	prefs["CAMUserPreferenceCaptureEncodingBehavior"] = 1
-	// CameraUI otherwise migrates Most Compatible back to High Efficiency
-	// on first launch, requesting a file type the software encoder lacks.
-	prefs["CAMUserPreferenceDidPerformSpatialOverCaptureHighEfficiencyUpgrade"] = true
+	prefs[key] = value
+	if key == "CAMUserPreferenceCaptureEncodingBehavior" {
+		// CameraUI otherwise migrates Most Compatible back to High Efficiency
+		// on first launch, requesting a file type the software encoder lacks.
+		prefs["CAMUserPreferenceDidPerformSpatialOverCaptureHighEfficiencyUpgrade"] = true
+	}
 	out, err := plist.Marshal(prefs, plist.BinaryFormat)
 	if err != nil {
 		return err

@@ -60,7 +60,16 @@ adb shell "sh $M/kill-fast.sh; host() { grep -q gpu-host /proc/\$1/cmdline 2>/de
 # takes 4.5 ms. A fling past the Home Screen's last page blurs the screen several times a frame:
 # one frame in seven took over 16 ms, one in twenty with the render passes, the same picture;
 # disabling backdrop compute similarly avoids heavy compute dispatch bursts on mobile GPUs.
-GPU="--gpu $SOCKET --gpu-not cameracaptured --system-env CA_DISABLE_PRECOMPILED_PIPELINES=1 --system-env CA_DISABLE_COMPRESSED_CG_IMAGES=1 --system-env RB_DISABLE_GPU=1 --system-env CA_DISABLE_COMPUTE_BLUR=1 --system-env CA_DISABLE_BACKDROP_COMPUTE=1"
+# Its variable blurs (under the Dock, App Library and Control Center) the same way: their copy
+# of the base mip and their downsample are kernels with 32 by 32 and 16 by 32 tiles in an
+# imageblock, and on a Mali-G715 (Pixel 9) one such pass took 9 to 16 ms. Paging the Home
+# Screen into App Library and opening Control Center gave the compositor 194 and 198 command
+# buffers over 16.7 ms in two runs, all but one of them with such a kernel; 33 and 31 with the
+# render passes, the same picture.
+GPU="--gpu $SOCKET --gpu-not cameracaptured --system-env CA_DISABLE_PRECOMPILED_PIPELINES=1 --system-env CA_DISABLE_COMPRESSED_CG_IMAGES=1 --system-env RB_DISABLE_GPU=1 --system-env CA_DISABLE_COMPUTE_BLUR=1 --system-env CA_DISABLE_BACKDROP_COMPUTE=1 --system-env CA_DISABLE_COMPUTE_COPY_BASE_MIP=1 --system-env CA_DISABLE_COMPUTE_DOWNSAMPLE_BLUR=1"
+# Clamp vibrancy before blending. In the 8-bit framebuffer a light button's
+# press highlight can otherwise saturate both the glyph and its background.
+GPU="$GPU --system-env CA_VIBRANT_CLAMP_LIMIT=1"
 if [ "${1:-}" = --sw ]; then GPU=; shift; fi
 # iOS draws as often as this device's screen refreshes at its fastest (REFRESH=60 for the
 # rate a phone of this model has): with the GPU, where a frame is cheap enough for it.
@@ -73,16 +82,29 @@ fi
 # installed: its package carries the relay this user runs as the app's, found at each start of
 # it (an install moves the package). DISPLAY_LINK=0 for the panel link's frames alone.
 DLINK=
-if [ -n "$GPU" ] && [ "${DISPLAY_LINK:-1}" != 0 ] && adb shell pm path dev.idroid.panel 2>/dev/null | grep -q '^package:'; then
+if [ -n "$GPU" ] && [ "${DISPLAY_LINK:-1}" != 0 ] && adb shell pm path dev.gautier7799.pixdroid 2>/dev/null | grep -q '^package:'; then
     cat > "$TMP/relay.sh" <<'RELAY'
-P=$(pm path dev.idroid.panel | sed -n 's/^package://p' | head -1)
+P=$(pm path dev.gautier7799.pixdroid | sed -n 's/^package://p' | head -1)
 [ -n "$P" ] || exit 4
-exec run-as dev.idroid.panel "${P%/base.apk}/lib/arm64/libidroidrelay.so" "$1"
+exec run-as dev.gautier7799.pixdroid "${P%/base.apk}/lib/arm64/libidroidrelay.so" "$1"
 RELAY
     adb push -q "$TMP/relay.sh" $M/relay.sh
     DLINK="--display 'sh $M/relay.sh'"
 fi
 adb push -q "$REPO/build/android/ikernel" $D/ikernel
+IDROID_TARGET=shell
+export IDROID_TARGET
+. "$REPO/scripts/device.sh"
+resolve_island_fill "$@"
+if [ -z "$IDROID_ISLAND_SCRATCH" ]; then
+    island_arg=no
+    [ -n "$IDROID_ISLAND_FILL" ] && island_arg=yes
+    pkg_arg=""
+    [ -n "$IDROID_ISLAND_SILEO" ] && pkg_arg="-packages"
+    "$REPO/scripts/build-fwprep.sh" android >/dev/null
+    dput "$REPO/build/android/fwprep" "$DEV/fwprep"
+    adb shell "$DEV/fwprep job -root $D/root $pkg_arg -island-fill $island_arg" >/dev/null
+fi
 if [ -n "$GPU" ]; then
     adb shell "mkdir -p $B/_CodeSignature"
     adb push -q "$GPU_OUT/host/bin/gpu-host" "$GPU_OUT/host/bin/reims-vgpu-compile" $M/bin/
