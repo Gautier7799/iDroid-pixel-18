@@ -45,6 +45,9 @@ on:
       version:
         description: "Version name for the APK (default: from git describe)"
         required: false
+      guest_parts_run:
+        description: "Build with the guest parts a named run made (a run id), when no Mac answers. The APK then carries that run's guest binaries, labelled in the job summary."
+        required: false
 
 # A pull request's newer push ends its older run. A run on main or a tag goes to its end: it is
 # the one whose kept builds (the caches below) every pull request reads, and ended early it keeps
@@ -122,6 +125,28 @@ jobs:
             fi
           done
           echo "hit=false" >> "$GITHUB_OUTPUT"
+      # No Mac answered for days at a time (2026-12-24, 2026-12-25, 2026-12-26): every attempt
+      # cancelled with an empty runner_name. The owner can name a run whose guest parts may be
+      # used in its place, and the build then says so in its summary rather than pretending the
+      # parts are this commit's. Host code - the app - is always this commit's.
+      - name: Parts of the run the owner named
+        id: named
+        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && inputs.guest_parts_run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh run download "${{ inputs.guest_parts_run }}" -n ios -D build/ios 2>/dev/null; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+            echo "::warning::the guest parts are those of run ${{ inputs.guest_parts_run }}, not of this commit"
+            {
+              echo "### Guest parts from run ${{ inputs.guest_parts_run }}"
+              echo "No Mac answered for this commit, so the APK carries that run's guest binaries."
+              echo "Host code (the app) is this commit's."
+            } >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
+
       # The Mac's parts from Codemagic, when GitHub's image had no runner to give: the same
       # scripts, packed the same way (codemagic.yaml), and scripts/fetch-codemagic-ios.py takes an
       # archive only if it is this commit's and carries every part.
@@ -129,7 +154,7 @@ jobs:
       # It is read in the step, which ends at once when there is none.
       - name: Parts of this commit, from Codemagic
         id: codemagic
-        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true'
+        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && steps.named.outputs.hit != 'true'
         env:
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           CODEMAGIC_APP_ID: ${{ vars.CODEMAGIC_APP_ID }}
@@ -151,7 +176,7 @@ jobs:
       - name: The archive carries every part
         id: verify
         run: |
-          if [ "${{ steps.kept.outputs.cache-hit }}" != "true" ] && [ "${{ steps.parts.outputs.hit }}" != "true" ] && [ "${{ steps.codemagic.outputs.hit }}" != "true" ]; then
+          if [ "${{ steps.kept.outputs.cache-hit }}" != "true" ] && [ "${{ steps.parts.outputs.hit }}" != "true" ] && [ "${{ steps.named.outputs.hit }}" != "true" ] && [ "${{ steps.codemagic.outputs.hit }}" != "true" ]; then
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
