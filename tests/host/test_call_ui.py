@@ -56,9 +56,12 @@ class CallUi(unittest.TestCase):
 
     def test_a_call_that_never_starts_is_said_out_loud(self):
         ui = (APP / "CallUi.java").read_text()
-        self.assertIn("notStarted", ui)
-        self.assertIn("PhoneAccount", ui)
-        self.assertIn("main.removeCallbacks(notStarted)", ui)
+        control = (APP / "CallControl.java").read_text()
+        # Asked of Telecom, not guessed from a delay.
+        self.assertIn("CallControl.inCall(activity)", ui)
+        self.assertIn("static boolean inCall(Context c)", control)
+        self.assertIn("t.isInCall()", control)
+        self.assertNotIn("postDelayed(started, 9000)", ui)
 
     def test_a_new_listener_hears_where_the_phone_already_is(self):
         link = (APP / "CallLink.java").read_text()

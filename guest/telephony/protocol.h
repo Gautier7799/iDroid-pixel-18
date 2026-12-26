@@ -70,7 +70,8 @@ enum idtl_msg_type {
   //
   // DIAL: {"uuid":"...","number":"+9627..."}   the number as the guest dialed it
   // ANSWER, END: {"uuid":"..."}
-  // RESULT: {"uuid":"...","ok":bool,"reason":""|"no-number"|"permission"|"no-sim"|"no-telecom"|"security"}
+  // RESULT: {"uuid":"...","ok":bool,
+  //          "reason":""|"no-number"|"permission"|"no-sim"|"no-account"|"no-telecom"|"security"}
   IDTL_MSG_CALL_DIAL = 0x0301,    // Guest -> Host: place this call; uuid names the answer
   IDTL_MSG_CALL_ANSWER = 0x0302,  // Guest -> Host: answer the ringing call
   IDTL_MSG_CALL_END = 0x0303,     // Guest -> Host: end the call that is up
