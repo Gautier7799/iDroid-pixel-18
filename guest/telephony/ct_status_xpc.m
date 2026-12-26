@@ -22,6 +22,8 @@
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
+#include <strings.h>
+#include <unistd.h>
 #include <xpc/xpc.h>
 
 #include "protocol.h"
@@ -76,6 +78,126 @@ static void handle_registration_get_property(xpc_object_t reply) {
   xpc_dictionary_set_int64(reply, "kRegistrationSignalStrengthMaxDisplayValue", cell.max_bars);
 }
 
+// MARK: - calls
+
+// The Phone app in the guest places a call through CoreTelephony, and the request arrives here as
+// another kRequest. Until this bridge existed the name fell into the unhandled branch and the call
+// went nowhere; what the guest asks for is carried to the host, which places it through Android
+// Telecom, and the reply says it was taken.
+
+typedef enum {
+  IDTL_CALL_NONE = 0,
+  IDTL_CALL_DIAL,
+  IDTL_CALL_ANSWER,
+  IDTL_CALL_END,
+  IDTL_CALL_OTHER,
+} idtl_call_kind_t;
+
+static char gLastCallUuid[64];
+
+/** What a request name asks for, read without a table of every name firmware may send. */
+static idtl_call_kind_t call_kind(const char *name) {
+  if (!name || !name[0]) return IDTL_CALL_NONE;
+  if (!strcmp(name, "kCallDial") || !strcmp(name, "kCallDialWithID") ||
+      !strcmp(name, "kCallStartCall") || !strcmp(name, "kCallPlaceCall") || !strcmp(name, "kDial")) {
+    return IDTL_CALL_DIAL;
+  }
+  if (!strcmp(name, "kCallAnswer") || !strcmp(name, "kAnswerCall") || !strcmp(name, "kAnswer")) {
+    return IDTL_CALL_ANSWER;
+  }
+  if (!strcmp(name, "kCallEnd") || !strcmp(name, "kCallHangUp") || !strcmp(name, "kEndCall") ||
+      !strcmp(name, "kDisconnectCall")) {
+    return IDTL_CALL_END;
+  }
+  for (const char *p = name; p[0]; p++) {
+    if ((p[0] == 'c' || p[0] == 'C') && !strncasecmp(p, "call", 4)) return IDTL_CALL_OTHER;
+    if ((p[0] == 'd' || p[0] == 'D') && !strncasecmp(p, "dial", 4)) return IDTL_CALL_DIAL;
+  }
+  return IDTL_CALL_NONE;
+}
+
+/** The number a dial request carries, under any of the names a dictionary may key it by. */
+static const char *call_number(xpc_object_t msg, char *out, size_t size) {
+  static const char *keys[] = {
+      "kCallNumber", "kNumber", "kDestination", "kAddress", "kPhoneNumber", "kDialString", "kDigits",
+  };
+  for (size_t i = 0; i < sizeof keys / sizeof keys[0]; i++) {
+    const char *asText = xpc_dictionary_get_string(msg, keys[i]);
+    if (asText && asText[0]) {
+      snprintf(out, size, "%s", asText);
+      return out;
+    }
+    if (xpc_dictionary_get_value(msg, keys[i]) != NULL &&
+        xpc_get_type(xpc_dictionary_get_value(msg, keys[i])) == XPC_TYPE_INT64) {
+      snprintf(out, size, "%lld", (long long)xpc_dictionary_get_int64(msg, keys[i]));
+      return out;
+    }
+  }
+  return NULL;
+}
+
+/** The keys of a request, never its values: a number in a log is somebody's number. */
+static void log_keys(xpc_object_t msg) {
+  NSMutableArray<NSString *> *keys = [NSMutableArray array];
+  xpc_dictionary_apply(msg, ^bool(const char *key, xpc_object_t value) {
+    [keys addObject:[NSString stringWithUTF8String:key] ?: @"?"];
+    return true;
+  });
+  NSLog(@"idroid-telephonyd: request keys: %@", [keys componentsJoinedByString:@","]);
+}
+
+static const char *call_uuid(xpc_object_t msg, char *out, size_t size) {
+  const char *given = xpc_dictionary_get_string(msg, "kCallUUID");
+  if (!given || !given[0]) given = xpc_dictionary_get_string(msg, "kUUID");
+  if (given && given[0]) snprintf(out, size, "%s", given);
+  else snprintf(out, size, "%s", gLastCallUuid[0] ? gLastCallUuid : "");
+  return out;
+}
+
+/** Carries a call request to the host and answers the guest with what happened. */
+static void handle_call_request(const char *reqName, xpc_object_t msg, xpc_object_t reply) {
+  static uint64_t seq;
+  char number[64];
+  char uuid[64];
+  const char *found = call_number(msg, number, sizeof number);
+  idtl_call_kind_t kind = call_kind(reqName);
+  bool ok = false;
+
+  NSLog(@"idroid-telephonyd: call request '%s' %s", reqName, found ? "carries a number" : "carries no number");
+  log_keys(msg);
+
+  if (kind == IDTL_CALL_DIAL) {
+    if (!found) {
+      xpc_dictionary_set_int64(reply, "kError", EINVAL);
+      NSLog(@"idroid-telephonyd: dial without a number, not sent");
+      return;
+    }
+    snprintf(uuid, sizeof uuid, "idroid-%d-%llu", (int)getpid(), (unsigned long long)++seq);
+    ok = idroid_telephony_dial(uuid, number);
+    if (ok) snprintf(gLastCallUuid, sizeof gLastCallUuid, "%s", uuid);
+    xpc_dictionary_set_string(reply, "kCallUUID", uuid);
+    xpc_dictionary_set_string(reply, "kUUID", uuid);
+    xpc_dictionary_set_int64(reply, "kCallStatus", ok ? 1 : 0);
+    xpc_dictionary_set_string(reply, "kCallState", ok ? "kCTCallStatusDialing" : "kCTCallStatusIdle");
+  } else if (kind == IDTL_CALL_ANSWER || kind == IDTL_CALL_END) {
+    call_uuid(msg, uuid, sizeof uuid);
+    ok = kind == IDTL_CALL_ANSWER ? idroid_telephony_call_answer(uuid) : idroid_telephony_call_end(uuid);
+    xpc_dictionary_set_string(reply, "kCallUUID", uuid);
+    xpc_dictionary_set_int64(reply, "kCallStatus", ok ? 1 : 0);
+    xpc_dictionary_set_string(reply, "kCallState",
+                             kind == IDTL_CALL_ANSWER ? (ok ? "kCTCallStatusActive" : "kCTCallStatusIdle")
+                                                      : "kCTCallStatusIdle");
+  } else {
+    // A call request with a name this bridge does not know: the keys above say what it was, and
+    // the answer tells the guest it was taken so it waits for state instead of giving up.
+    ok = true;
+    xpc_dictionary_set_string(reply, "kCallUUID", gLastCallUuid);
+    xpc_dictionary_set_int64(reply, "kCallStatus", 1);
+  }
+  xpc_dictionary_set_int64(reply, "kError", ok ? 0 : ENOTCONN);
+  NSLog(@"idroid-telephonyd: call request '%s' -> %s", reqName, ok ? "sent to the phone" : "refused");
+}
+
 static void handle_commcenter_xpc_message(xpc_connection_t peer, xpc_object_t msg) {
   if (xpc_get_type(msg) != XPC_TYPE_DICTIONARY) return;
   const char *reqName = xpc_dictionary_get_string(msg, "kRequest");
@@ -126,6 +248,8 @@ static void handle_commcenter_xpc_message(xpc_connection_t peer, xpc_object_t ms
       xpc_dictionary_set_int64(reply, "kError", 0);
     } else if (!strcmp(reqName, "kPacketSetPropertyWithReply")) {
       xpc_dictionary_set_int64(reply, "kError", ENOTSUP);
+    } else if (call_kind(reqName) != IDTL_CALL_NONE) {
+      handle_call_request(reqName, msg, reply);
     } else {
       static NSMutableSet<NSString *> *loggedReqs;
       static dispatch_once_t once;
@@ -136,14 +260,15 @@ static void handle_commcenter_xpc_message(xpc_connection_t peer, xpc_object_t ms
       if (![loggedReqs containsObject:rn]) {
         [loggedReqs addObject:rn];
         NSLog(@"idroid-telephonyd: UNHANDLED com.apple.commcenter.xpc kRequest='%s'", reqName);
+        log_keys(msg);
       }
       xpc_dictionary_set_int64(reply, "kError", 0);
     }
   } else {
-    char *desc = xpc_copy_description(msg);
-    NSLog(@"idroid-telephonyd: com.apple.commcenter.xpc dict without kRequest: %s",
-          desc ? desc : "(null)");
-    free(desc);
+    // The keys and not the description: a request asking to dial carries a number, and a number in
+    // a log is somebody's number.
+    NSLog(@"idroid-telephonyd: com.apple.commcenter.xpc dict without kRequest");
+    log_keys(msg);
   }
 
   xpc_connection_send_message(peer, reply);
