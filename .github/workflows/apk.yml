@@ -72,8 +72,7 @@ env:
 jobs:
   ios-kept:
     runs-on: ubuntu-24.04
-    # It waits for the Codemagic build of this commit, which the same push started.
-    timeout-minutes: 75
+    timeout-minutes: 15
     permissions:
       contents: read
       actions: read
@@ -132,19 +131,10 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          # The Codemagic build this push started is still running: the release appears when it
-          # ends, half an hour from now, so this waits the way the API path does.
-          got=""
-          for try in $(seq 1 26); do
-            rm -rf build/ios && mkdir -p build/ios
-            if gh release download "ios-parts-${GITHUB_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
-              got="yes"
-              break
-            fi
-            echo "no release ios-parts-${GITHUB_SHA} yet (try $try of 26)"
-            sleep 120
-          done
-          if [ -z "$got" ]; then
+          # One look: the Mac jobs start the moment this job ends, and a wait here would hold
+          # them behind it. The waiting happens in `build`, where nothing else is left to start.
+          rm -rf build/ios && mkdir -p build/ios
+          if ! gh release download "ios-parts-${GITHUB_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -190,7 +180,7 @@ jobs:
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if python3 scripts/fetch-codemagic-ios.py --commit "$GITHUB_SHA" --out build/ios --wait 3300 --interval 120; then
+          if python3 scripts/fetch-codemagic-ios.py --commit "$GITHUB_SHA" --out build/ios; then
             echo "hit=true" >> "$GITHUB_OUTPUT"
           else
             echo "hit=false" >> "$GITHUB_OUTPUT"
@@ -415,6 +405,40 @@ jobs:
         with:
           path: build/ios
           key: ${{ needs.ios-kept.outputs.key }}
+      # Everything the Macs were asked for has been asked, and none of them answered: the push
+      # also started a Codemagic build of this commit, and its release appears when it ends.
+      - name: This commit's parts, waited for
+        if: steps.kept.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CODEMAGIC_APP_ID: ${{ vars.CODEMAGIC_APP_ID }}
+        run: |
+          if [ -f build/ios/ios.tar ]; then echo "the parts are here"; exit 0; fi
+          for try in $(seq 1 23); do
+            rm -rf build/ios && mkdir -p build/ios
+            if gh release download "ios-parts-${GITHUB_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
+              if (cd build/ios && sha256sum -c ios.tar.sha256) \
+                 && [ "$(cat build/ios/ios.tar.commit)" = "$GITHUB_SHA" ]; then
+                echo "the parts are the release of $GITHUB_SHA, and its archive is whole"
+                cat build/ios/ios.tar.env
+                exit 0
+              fi
+              echo "::error::the release of $GITHUB_SHA is not this commit's archive, or is not whole"
+              exit 1
+            fi
+            if [ -n "$CODEMAGIC_API_TOKEN" ]; then
+              if python3 scripts/fetch-codemagic-ios.py --commit "$GITHUB_SHA" --out build/ios; then
+                echo "the parts are the Codemagic build of $GITHUB_SHA"
+                exit 0
+              fi
+            fi
+            echo "no parts for $GITHUB_SHA yet (try $try of 23)"
+            sleep 120
+          done
+          echo "::error::no Mac answered for $GITHUB_SHA and Codemagic has no finished build of it: no APK is built from parts of another commit"
+          exit 1
+
       - name: Camera provider, mirroring encoder, speaker driver, IPA installer, DNS bridge and Metal bundles (from ios)
         run: |
           tar -xf build/ios/ios.tar -C build

@@ -35,12 +35,18 @@ class Pipeline(unittest.TestCase):
             self.assertIn(part, APK)
             self.assertIn(part, PARTS)
 
-    def test_the_job_waits_for_the_mac_instead_of_looking_once(self):
-        self.assertIn("--wait 3300 --interval 120", APK)
-        # The release appears when the Codemagic build ends, so that look waits too.
-        self.assertIn("for try in $(seq 1 26); do", APK)
-        self.assertIn("sleep 120", APK)
-        self.assertIn("timeout-minutes: 75", APK)
+    def test_the_parts_are_waited_for_where_the_wait_costs_nothing(self):
+        # ios-kept looks once: the Mac jobs start the moment it ends, and a wait there would
+        # hold them behind it.
+        kept = APK[APK.index("  ios-kept:"):APK.index("  ios:")]
+        self.assertNotIn("sleep 120", kept)
+        self.assertNotIn("--wait", kept)
+        # `build` waits, and only for this commit's parts.
+        build = APK[APK.index("  build:"):]
+        self.assertIn("for try in $(seq 1 23); do", build)
+        self.assertIn("sleep 120", build)
+        self.assertIn('= "$GITHUB_SHA"', build)
+        self.assertIn("no APK is built from parts of another commit", build)
 
     def test_codemagic_packs_the_commit_beside_the_archive(self):
         self.assertIn("git rev-parse HEAD > build/ios/ios.tar.commit", CODEMAGIC)
