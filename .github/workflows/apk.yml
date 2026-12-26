@@ -262,14 +262,19 @@ jobs:
     # queue drops is cancelled, not failed, and GitHub answers cancelled() true for the jobs
     # that follow one, so this is always() and asks the results it needs itself: the kept parts
     # ios-kept has just found are everything the build takes from the Mac.
+    # A Mac that never answered is not a reason to have no APK: the build takes the newest parts
+    # that exist and says so. A Mac whose parts failed to build is: a failure is a fact about this
+    # commit, and no older binary is allowed to stand in for it.
     if: >-
       always() && needs.ios-kept.result == 'success'
+      && needs.ios.result != 'failure' && needs.ios-macos.result != 'failure'
+      && needs.ios-retry.result != 'failure' && needs.ios-retry-2.result != 'failure'
       && (needs.ios.result == 'success' || needs.ios.result == 'skipped'
           || needs.ios-macos.result == 'success'
           || needs.ios-retry.result == 'success' || needs.ios-retry-2.result == 'success'
-          || ((needs.ios.result == 'cancelled' || needs.ios-macos.result == 'cancelled'
-               || needs.ios-retry.result == 'cancelled' || needs.ios-retry-2.result == 'cancelled')
-              && needs.ios-kept.outputs.hit == 'true'))
+          || needs.ios-kept.outputs.hit == 'true'
+          || needs.ios.result == 'cancelled' || needs.ios-macos.result == 'cancelled'
+          || needs.ios-retry.result == 'cancelled' || needs.ios-retry-2.result == 'cancelled')
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
@@ -389,6 +394,37 @@ jobs:
         with:
           path: build/ios
           key: ${{ needs.ios-kept.outputs.key }}
+      # The parts of a commit whose Mac never answered are not this commit's: they are the newest
+      # ones this repository made, and an APK behind them is worth more than none, as long as it
+      # says which run they came from. The log carries a warning and the summary a heading.
+      - name: Guest parts from the newest run that made them, if this commit's were never built
+        if: steps.kept.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ -f build/ios/ios.tar ]; then exit 0; fi
+          for RUN in $(gh run list --workflow apk.yml --status success --limit 25 --json databaseId -q '.[].databaseId'); do
+            rm -rf build/ios
+            if gh run download "$RUN" -n ios -D build/ios 2>/dev/null && [ -f build/ios/ios.tar ]; then
+              missing=""
+              for part in camera guest-airplay guest-audio guest-installer guest-dns guest-location guest-telephony guest-cellular; do
+                tar -tf build/ios/ios.tar | grep -q "^$part/" || missing="$missing $part"
+              done
+              if [ -z "$missing" ]; then
+                echo "::warning::the guest parts are those of run $RUN, not of this commit (no Mac answered)"
+                {
+                  echo "### Guest parts from run $RUN"
+                  echo "No Mac answered for this commit, so the APK carries that run's guest binaries."
+                  echo "The app itself is this commit's."
+                } >> "$GITHUB_STEP_SUMMARY"
+                exit 0
+              fi
+              echo "run $RUN has no$missing"
+            fi
+          done
+          echo "::error::no ios.tar for this commit and none kept by an earlier run"
+          exit 1
+
       - name: Camera provider, mirroring encoder, speaker driver, IPA installer, DNS bridge and Metal bundles (from ios)
         run: |
           tar -xf build/ios/ios.tar -C build
