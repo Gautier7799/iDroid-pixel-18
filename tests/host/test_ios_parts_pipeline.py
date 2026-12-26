@@ -37,6 +37,9 @@ class Pipeline(unittest.TestCase):
 
     def test_the_job_waits_for_the_mac_instead_of_looking_once(self):
         self.assertIn("--wait 3300 --interval 120", APK)
+        # The release appears when the Codemagic build ends, so that look waits too.
+        self.assertIn("for try in $(seq 1 26); do", APK)
+        self.assertIn("sleep 120", APK)
         self.assertIn("timeout-minutes: 75", APK)
 
     def test_codemagic_packs_the_commit_beside_the_archive(self):
