@@ -137,7 +137,9 @@ void idroid_ct_call_handle_frame(uint16_t type, uint16_t flags, const uint8_t *p
     strlcpy(gCallState, state, sizeof(gCallState));
     strlcpy(gCallNumber, number, sizeof(gCallNumber));
     pthread_mutex_unlock(&gCallLock);
-    NSLog(@"idroid-call: state=%s number=%s", state, number);
+    // The state is the evidence; the number is somebody's number, and a log is read by whoever
+    // has the device next.
+    NSLog(@"idroid-call: state=%s number=%s", state, number[0] != '\0' ? "known" : "none");
   }
 }
 

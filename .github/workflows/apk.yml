@@ -45,9 +45,6 @@ on:
       version:
         description: "Version name for the APK (default: from git describe)"
         required: false
-      guest_parts_run:
-        description: "Build with the guest parts a named run made (a run id), when no Mac answers. The APK then carries that run's guest binaries, labelled in the job summary."
-        required: false
 
 # A pull request's newer push ends its older run. A run on main or a tag goes to its end: it is
 # the one whose kept builds (the caches below) every pull request reads, and ended early it keeps
@@ -75,7 +72,8 @@ env:
 jobs:
   ios-kept:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    # It waits for the Codemagic build of this commit, which the same push started.
+    timeout-minutes: 75
     permissions:
       contents: read
       actions: read
@@ -125,27 +123,44 @@ jobs:
             fi
           done
           echo "hit=false" >> "$GITHUB_OUTPUT"
-      # No Mac answered for days at a time (2026-12-24, 2026-12-25, 2026-12-26): every attempt
-      # cancelled with an empty runner_name. The owner can name a run whose guest parts may be
-      # used in its place, and the build then says so in its summary rather than pretending the
-      # parts are this commit's. Host code - the app - is always this commit's.
-      - name: Parts of the run the owner named
-        id: named
-        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && inputs.guest_parts_run != ''
+      # The same push starts a Codemagic build (codemagic.yaml). When that build publishes the
+      # archive to a release named after this commit, no secret is needed on this side: the tag is
+      # the commit, the archive's own SHA-256 is beside it, and every part must be inside it.
+      - name: Parts of this commit, from its release asset
+        id: release_asset
+        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh run download "${{ inputs.guest_parts_run }}" -n ios -D build/ios 2>/dev/null; then
-            echo "hit=true" >> "$GITHUB_OUTPUT"
-            echo "::warning::the guest parts are those of run ${{ inputs.guest_parts_run }}, not of this commit"
-            {
-              echo "### Guest parts from run ${{ inputs.guest_parts_run }}"
-              echo "No Mac answered for this commit, so the APK carries that run's guest binaries."
-              echo "Host code (the app) is this commit's."
-            } >> "$GITHUB_STEP_SUMMARY"
-          else
+          rm -rf build/ios && mkdir -p build/ios
+          if ! gh release download "ios-parts-${GITHUB_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
             echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
           fi
+          if [ -f build/ios/ios.tar.sha256 ]; then
+            if ! (cd build/ios && sha256sum -c ios.tar.sha256); then
+              echo "::error::the release's ios.tar does not match its own SHA-256"
+              rm -rf build/ios
+              echo "hit=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            echo "::error::the release carries no ios.tar.sha256"
+            rm -rf build/ios
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -f build/ios/ios.tar.commit ] && [ "$(cat build/ios/ios.tar.commit)" != "$GITHUB_SHA" ]; then
+            echo "::error::the release's archive was packed from $(cat build/ios/ios.tar.commit), not $GITHUB_SHA"
+            rm -rf build/ios
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for part in camera guest-airplay guest-audio guest-gamepad guest-installer guest-dns guest-location guest-telephony guest-cellular; do
+            tar -tf build/ios/ios.tar | grep -q "^$part/" || { echo "::error::the release's archive carries no $part"; rm -rf build/ios; echo "hit=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          done
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+          echo "the parts of $GITHUB_SHA are that release's"
 
       # The Mac's parts from Codemagic, when GitHub's image had no runner to give: the same
       # scripts, packed the same way (codemagic.yaml), and scripts/fetch-codemagic-ios.py takes an
@@ -154,7 +169,7 @@ jobs:
       # It is read in the step, which ends at once when there is none.
       - name: Parts of this commit, from Codemagic
         id: codemagic
-        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && steps.named.outputs.hit != 'true'
+        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && steps.release_asset.outputs.hit != 'true'
         env:
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           CODEMAGIC_APP_ID: ${{ vars.CODEMAGIC_APP_ID }}
@@ -164,7 +179,7 @@ jobs:
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if python3 scripts/fetch-codemagic-ios.py --commit "$GITHUB_SHA" --out build/ios; then
+          if python3 scripts/fetch-codemagic-ios.py --commit "$GITHUB_SHA" --out build/ios --wait 3300 --interval 120; then
             echo "hit=true" >> "$GITHUB_OUTPUT"
           else
             echo "hit=false" >> "$GITHUB_OUTPUT"
@@ -176,7 +191,7 @@ jobs:
       - name: The archive carries every part
         id: verify
         run: |
-          if [ "${{ steps.kept.outputs.cache-hit }}" != "true" ] && [ "${{ steps.parts.outputs.hit }}" != "true" ] && [ "${{ steps.named.outputs.hit }}" != "true" ] && [ "${{ steps.codemagic.outputs.hit }}" != "true" ]; then
+          if [ "${{ steps.kept.outputs.cache-hit }}" != "true" ] && [ "${{ steps.parts.outputs.hit }}" != "true" ] && [ "${{ steps.release_asset.outputs.hit }}" != "true" ] && [ "${{ steps.codemagic.outputs.hit }}" != "true" ]; then
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -389,37 +404,6 @@ jobs:
         with:
           path: build/ios
           key: ${{ needs.ios-kept.outputs.key }}
-      # The parts of a commit whose Mac never answered are not this commit's: they are the newest
-      # ones this repository made, and an APK behind them is worth more than none, as long as it
-      # says which run they came from. The log carries a warning and the summary a heading.
-      - name: Guest parts from the newest run that made them, if this commit's were never built
-        if: steps.kept.outputs.cache-hit != 'true'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          if [ -f build/ios/ios.tar ]; then exit 0; fi
-          for RUN in $(gh run list --workflow apk.yml --status success --limit 25 --json databaseId -q '.[].databaseId'); do
-            rm -rf build/ios
-            if gh run download "$RUN" -n ios -D build/ios 2>/dev/null && [ -f build/ios/ios.tar ]; then
-              missing=""
-              for part in camera guest-airplay guest-audio guest-installer guest-dns guest-location guest-telephony guest-cellular; do
-                tar -tf build/ios/ios.tar | grep -q "^$part/" || missing="$missing $part"
-              done
-              if [ -z "$missing" ]; then
-                echo "::warning::the guest parts are those of run $RUN, not of this commit (no Mac answered)"
-                {
-                  echo "### Guest parts from run $RUN"
-                  echo "No Mac answered for this commit, so the APK carries that run's guest binaries."
-                  echo "The app itself is this commit's."
-                } >> "$GITHUB_STEP_SUMMARY"
-                exit 0
-              fi
-              echo "run $RUN has no$missing"
-            fi
-          done
-          echo "::error::no ios.tar for this commit and none kept by an earlier run"
-          exit 1
-
       - name: Camera provider, mirroring encoder, speaker driver, IPA installer, DNS bridge and Metal bundles (from ios)
         run: |
           tar -xf build/ios/ios.tar -C build

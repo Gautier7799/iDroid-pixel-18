@@ -24,6 +24,7 @@ import os
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 
 # What Pack puts in ios.tar and what build-apk.sh copies out of it.
@@ -122,16 +123,8 @@ def install(data, expected_sha, out_dir, parts=PARTS):
             os.unlink(tmp_path)
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser()
-    ap.add_argument("--commit", required=True, help="the commit the archive must be of")
-    ap.add_argument("--out", default="build/ios")
-    ap.add_argument("--api", default="https://api.codemagic.io")
-    ap.add_argument("--app-id", default=os.environ.get("CODEMAGIC_APP_ID", ""))
-    ap.add_argument("--token", default=os.environ.get("CODEMAGIC_API_TOKEN", ""))
-    ap.add_argument("--builds-json", help="a saved /builds answer, instead of asking")
-    args = ap.parse_args(argv)
-
+def fetch_once(args):
+    """One look at Codemagic. 0 installed, 1 nothing to install (yet), 2 refused."""
     target = os.path.join(args.out, TAR)
     if whole(target):
         print("fetch-codemagic-ios: %s is already whole, and is kept" % target)
@@ -174,14 +167,50 @@ def main(argv=None):
             if packed and packed != args.commit:
                 print("fetch-codemagic-ios: refused: the archive was packed from %s, not %s"
                       % (packed, args.commit))
-                return 1
+                return 2
     except (OSError, KeyError) as e:
         print("fetch-codemagic-ios: the archive did not come: %s" % e)
         return 1
 
     ok, why = install(data, expected, args.out)
     print("fetch-codemagic-ios: %s %s" % ("installed" if ok else "refused:", why))
-    return 0 if ok else 1
+    return 0 if ok else 2
+
+
+def wait_for(fetch, wait, interval, clock=time.monotonic, sleep=time.sleep):
+    """Look again while there is nothing yet, until the wait is spent. 0 installed, 1 not."""
+    deadline = clock() + max(0, wait)
+    while True:
+        result = fetch()
+        if result == 0:
+            return 0
+        if result == 2 or clock() >= deadline:
+            return 1
+        sleep(interval)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--commit", required=True, help="the commit the archive must be of")
+    ap.add_argument("--out", default="build/ios")
+    ap.add_argument("--api", default="https://api.codemagic.io")
+    ap.add_argument("--app-id", default=os.environ.get("CODEMAGIC_APP_ID", ""))
+    ap.add_argument("--token", default=os.environ.get("CODEMAGIC_API_TOKEN", ""))
+    ap.add_argument("--builds-json", help="a saved /builds answer, instead of asking")
+    # The push that starts this job also starts the Codemagic build of the same commit, and a
+    # Mac takes half an hour: a job that looked once would always find nothing.
+    ap.add_argument("--wait", type=int, default=0, help="seconds to keep looking for the build")
+    ap.add_argument("--interval", type=int, default=120, help="seconds between looks")
+    args = ap.parse_args(argv)
+
+    if args.builds_json:
+        return 0 if fetch_once(args) == 0 else 1
+    def look():
+        result = fetch_once(args)
+        if result == 1:
+            print("fetch-codemagic-ios: no build of %s yet" % args.commit)
+        return result
+    return wait_for(look, args.wait, args.interval)
 
 
 def _local(artifact):

@@ -84,7 +84,50 @@ workflows:
           done
           cat build/ios/ios.tar.sha256 build/ios/ios.tar.commit
           ls -l build/ios
+      # What the archive is, for the delivery note and for whoever reads the release: the Xcode
+      # and SDK it was built with, the commit it was packed from, and its SHA-256.
+      - name: Xcode, SDK and commit, beside the archive
+        script: |
+          set -e
+          {
+            echo "commit $(git rev-parse HEAD)"
+            echo "xcode $(xcodebuild -version | tr '\n' ' ')"
+            echo "ios_sdk ${IOS_SDK}"
+            echo "sha256 $(cut -d' ' -f1 build/ios/ios.tar.sha256)"
+          } > build/ios/ios.tar.env
+          cat build/ios/ios.tar.env
+      # The APK job reads a release named after the commit it builds, so an archive of another
+      # commit cannot be taken for this one: the tag is the commit. A token with contents:write
+      # is a Codemagic secret (GH_TOKEN); without it the artifacts above still carry the archive
+      # and scripts/fetch-codemagic-ios.py can take it with CODEMAGIC_API_TOKEN instead.
+      - name: Publish the archive to the release the APK job reads
+        script: |
+          set -e
+          SHA=$(git rev-parse HEAD)
+          TOKEN="${GH_TOKEN:-${GITHUB_TOKEN:-}}"
+          if [ -z "$TOKEN" ]; then
+            echo "no GH_TOKEN in this Codemagic app: the release is not published; the artifacts carry the archive"
+            exit 0
+          fi
+          API="https://api.github.com/repos/${CM_REPO_SLUG:-Gautier7799/iDroid-pixel-18}"
+          auth="Authorization: token $TOKEN"
+          id=$(curl -sS -H "$auth" "$API/releases/tags/ios-parts-$SHA" 2>/dev/null \
+               | python3 -c "import json,sys;print(json.load(sys.stdin).get('id',''))" || true)
+          if [ -z "$id" ]; then
+            body="{\"tag_name\":\"ios-parts-$SHA\",\"target_commitish\":\"$SHA\",\"name\":\"iOS parts for $SHA\",\"body\":\"The Mac's parts of $SHA, packed by Codemagic.\"}"
+            id=$(curl -sS -X POST -H "$auth" -H "Accept: application/vnd.github+json" -d "$body" "$API/releases" \
+                 | python3 -c "import json,sys;print(json.load(sys.stdin).get('id',''))")
+          fi
+          test -n "$id"
+          for f in ios.tar ios.tar.sha256 ios.tar.commit ios.tar.env; do
+            curl -sS -X POST -H "$auth" -H "Content-Type: application/octet-stream" \
+              --data-binary "@build/ios/$f" \
+              "$API/releases/$id/assets?name=$f" > /dev/null
+            echo "uploaded $f to ios-parts-$SHA"
+          done
+
     artifacts:
       - build/ios/ios.tar
       - build/ios/ios.tar.sha256
       - build/ios/ios.tar.commit
+      - build/ios/ios.tar.env
