@@ -1367,8 +1367,148 @@ static void invoke_unhandled_reply_block(id rawBlock, NSString *selName) {
   }
 }
 
+// MARK: - calls
+
+// The Phone app does not reach com.apple.commcenter.xpc to place a call: it asks this NSXPC
+// service, whose dial selector this daemon implements for status only, and the selector ended in
+// the unhandled branch below - the call went nowhere while the number was in the request. The
+// number is taken out of the arguments here and sent to the phone down the same frame the
+// floating panel uses (IDTL_MSG_CALL_DIAL -> CallLink -> CallControl), so one dial path is used
+// by both, and the log says which selector it was: evidence, not a guess, for firmware whose
+// names differ.
+
+static id idtl_call_getter(id obj, NSString *name) {
+  if (obj == nil) return nil;
+  SEL sel = NSSelectorFromString(name);
+  if (![obj respondsToSelector:sel]) return nil;
+  NSMethodSignature *ms = [obj methodSignatureForSelector:sel];
+  if (ms == nil || ms.numberOfArguments != 2 || ms.methodReturnLength == 0) return nil;
+  const char *ret = [ms methodReturnType];
+  if (ret == NULL || ret[0] != '@') return nil;
+  NSInvocation *inv = [NSInvocation invocationWithMethodSignature:ms];
+  inv.target = obj;
+  inv.selector = sel;
+  @try {
+    [inv invoke];
+  } @catch (NSException *e) {
+    return nil;
+  }
+  __unsafe_unretained id out = nil;
+  [inv getReturnValue:&out];
+  return out;
+}
+
+/** The number a dial request carries, wherever the request keeps it. */
+static NSString *idtl_call_number(id obj) {
+  if (obj == nil) return nil;
+  if ([obj isKindOfClass:[NSString class]]) return (NSString *)obj;
+  if ([obj isKindOfClass:[NSURL class]]) {
+    NSURL *url = (NSURL *)obj;
+    NSString *spec = [url resourceSpecifier];
+    return spec.length ? spec : [url absoluteString];
+  }
+  static NSArray<NSString *> *getters;
+  static dispatch_once_t onceGetters;
+  dispatch_once(&onceGetters, ^{
+    getters = @[ @"destinationID", @"phoneNumber", @"address", @"handle", @"digits", @"number",
+                 @"value", @"stringValue", @"destinationIdentifier" ];
+  });
+  for (NSString *g in getters) {
+    id v = idtl_call_getter(obj, g);
+    if ([v isKindOfClass:[NSString class]] && [(NSString *)v length]) return v;
+    if ([v isKindOfClass:[NSURL class]]) return idtl_call_number(v);
+    if (v != nil && v != obj) {
+      NSString *nested = idtl_call_number(v);
+      if (nested.length) return nested;
+    }
+  }
+  static NSArray<NSString *> *keys;
+  static dispatch_once_t onceKeys;
+  dispatch_once(&onceKeys, ^{
+    keys = @[ @"destinationID", @"phoneNumber", @"address", @"digits", @"number", @"kCallNumber",
+              @"kNumber", @"destination", @"value" ];
+  });
+  if ([obj isKindOfClass:[NSDictionary class]]) {
+    NSDictionary *d = (NSDictionary *)obj;
+    for (NSString *k in keys) {
+      id v = d[k];
+      if ([v isKindOfClass:[NSString class]] && [(NSString *)v length]) return v;
+      if (v != nil) {
+        NSString *nested = idtl_call_number(v);
+        if (nested.length) return nested;
+      }
+    }
+    for (id v in d.allValues) {
+      NSString *nested = idtl_call_number(v);
+      if (nested.length) return nested;
+    }
+  }
+  return nil;
+}
+
+/** True when a selector asks for a call: dial, answer or end. */
+static NSInteger idtl_call_verb(NSString *name) {
+  NSString *lower = name.lowercaseString;
+  BOOL call = [lower containsString:@"call"];
+  // "dial" alone names a dial; an answer or an end names a call with it, so that a selector
+  // like acceptInvitation cannot be read as one.
+  if ([lower containsString:@"dial"] || [lower containsString:@"startcall"] ||
+      [lower containsString:@"placecall"] || [lower containsString:@"originatecall"]) {
+    return 1;
+  }
+  if (call && ([lower containsString:@"answer"] || [lower containsString:@"accept"])) return 2;
+  if ([lower containsString:@"hangup"] ||
+      (call && ([lower containsString:@"end"] || [lower containsString:@"disconnect"] ||
+                [lower containsString:@"terminate"]))) {
+    return 3;
+  }
+  return 0;
+}
+
+/** Sends one call the guest asked for to the phone; the uuid names its answer. */
+static bool idtl_call_forward(NSString *selName, NSInvocation *invocation) {
+  static uint64_t seq;
+  NSInteger verb = idtl_call_verb(selName);
+  if (verb == 0) return false;
+  NSString *number = nil;
+  NSUInteger argc = invocation.methodSignature.numberOfArguments;
+  for (NSUInteger i = 2; i < argc; ++i) {
+    const char *t = [invocation.methodSignature getArgumentTypeAtIndex:i];
+    if (t == NULL || t[0] != '@') continue;
+    __unsafe_unretained id arg = nil;
+    [invocation getArgument:&arg atIndex:(NSInteger)i];
+    if (arg == nil) continue;
+    Class blockClass = NSClassFromString(@"NSBlock");
+    if (blockClass != Nil && [arg isKindOfClass:blockClass]) continue;
+    NSString *found = idtl_call_number(arg);
+    if (found.length) {
+      number = found;
+      break;
+    }
+  }
+  char uuid[64];
+  snprintf(uuid, sizeof uuid, "idroid-ctxpc-%d-%llu", (int)getpid(), (unsigned long long)++seq);
+  if (verb == 1) {
+    if (number == nil) {
+      NSLog(@"idroid-call: CTXPC %@ asks for a call and carries no number", selName);
+      return false;
+    }
+    bool sent = idroid_telephony_dial(uuid, number.UTF8String);
+    NSLog(@"idroid-call: CTXPC %@ -> dial %s (uuid %s)", selName, sent ? "sent" : "refused", uuid);
+    return sent;
+  }
+  bool sent = verb == 2 ? idroid_telephony_call_answer(uuid) : idroid_telephony_call_end(uuid);
+  NSLog(@"idroid-call: CTXPC %@ -> %s %s (uuid %s)", selName, verb == 2 ? "answer" : "end",
+        sent ? "sent" : "refused", uuid);
+  return sent;
+}
+
 - (void)forwardInvocation:(NSInvocation *)anInvocation {
   NSString *selName = NSStringFromSelector(anInvocation.selector);
+  // A call the Phone app asked for goes to the phone; it is not an unhandled selector.
+  if (idtl_call_forward(selName, anInvocation)) {
+    // Answered as taken: the client's own reply follows below, and the state frames carry on.
+  }
   static NSMutableSet<NSString *> *loggedSels;
   static dispatch_once_t once;
   dispatch_once(&once, ^{

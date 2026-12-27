@@ -14,6 +14,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 STATUS = (ROOT / "guest/telephony/ct_status_xpc.m").read_text()
 PROTOCOL = (ROOT / "guest/telephony/protocol.h").read_text()
+GUEST = ROOT / "guest/telephony"
 
 
 class CallCommCenter(unittest.TestCase):
@@ -36,6 +37,19 @@ class CallCommCenter(unittest.TestCase):
     def test_the_guest_is_answered_with_a_call_identifier(self):
         self.assertIn('xpc_dictionary_set_string(reply, "kCallUUID", uuid)', STATUS)
         self.assertIn('xpc_dictionary_set_string(reply, "kCallState"', STATUS)
+
+    def test_the_phone_app_s_dial_is_taken_from_its_own_interface(self):
+        # The Phone app asks the NSXPC service, not the raw commcenter one: a dial selector there
+        # used to end in the unhandled branch with the number in its arguments.
+        service = (GUEST / "ct_xpc_service.m").read_text()
+        self.assertIn("static bool idtl_call_forward(NSString *selName, NSInvocation *invocation)", service)
+        self.assertIn("idroid_telephony_dial(uuid, number.UTF8String)", service)
+        self.assertIn('if (idtl_call_forward(selName, anInvocation))', service)
+        # The number is read from whatever the request keeps it in, never from a guess at a key.
+        self.assertIn("static NSString *idtl_call_number(id obj)", service)
+        self.assertIn('@"destinationID", @"phoneNumber", @"address", @"handle", @"digits"', service)
+        # A selector that merely says "accept" is not a call.
+        self.assertIn('BOOL call = [lower containsString:@"call"];', service)
 
     def test_no_number_is_written_to_the_log(self):
         # The keys of a request may be logged; its values may not.
