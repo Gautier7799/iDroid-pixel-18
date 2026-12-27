@@ -28,6 +28,7 @@
 #import <objc/runtime.h>
 #include <dlfcn.h>
 #include <errno.h>
+#include <stdlib.h>
 #include <pthread.h>
 #include <string.h>
 #include <time.h>
