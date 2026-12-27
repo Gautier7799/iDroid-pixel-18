@@ -154,11 +154,11 @@ final class CallLink {
             String refusal = CallControl.dial(c, number);
             result(uuid, refusal.isEmpty(), refusal);
         } else if (type == TelephonyLink.MSG_CALL_ANSWER) {
-            boolean asked = CallControl.answer(c);
-            result(uuid, asked, asked ? "" : CallControl.REFUSED_STATE);
+            String refusal = CallControl.answerRefusal(c);
+            result(uuid, refusal.isEmpty(), refusal);
         } else if (type == TelephonyLink.MSG_CALL_END) {
-            boolean asked = CallControl.hangUp(c);
-            result(uuid, asked, asked ? "" : CallControl.REFUSED_STATE);
+            String refusal = CallControl.hangUpRefusal(c);
+            result(uuid, refusal.isEmpty(), refusal);
         }
     }
 
