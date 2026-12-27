@@ -58,5 +58,26 @@ class CallCommCenter(unittest.TestCase):
         self.assertNotIn("kCallNumber\", %s", STATUS)
 
 
+    def test_stage0_diagnostics_never_log_sensitive_values(self):
+        service = (GUEST / "ct_xpc_service.m").read_text()
+        self.assertIn("idtl_log_xpc_invocation_meta", service)
+        self.assertIn("NSStringFromClass([obj class])", service)
+        self.assertIn("idroid-diag: sendRequest class=%@ super=%@ perform=%d replySig=%s", service)
+        self.assertNotIn("ex.reason", service)
+        self.assertNotIn("xpc_copy_description", STATUS)
+        self.assertIn("idtl_xpc_type_name(value)", STATUS)
+        self.assertIn("idroid-diag: commcenter keys=[%@]", STATUS)
+
+    def test_stage0_ctxpc_forwarding_is_opt_in(self):
+        service = (GUEST / "ct_xpc_service.m").read_text()
+        self.assertIn('getenv("IDROID_CALL_CTXPC_FORWARD")', service)
+        self.assertIn('strcmp(forwardEnv, "1") == 0', service)
+        self.assertIn("idtl_call_forward(selName, anInvocation)", service)
+
+    def test_floating_panel_is_untouched(self):
+        ui = (ROOT / "app/src/dev/gautier7799/pixdroid/CallUi.java").read_text()
+        self.assertIn("CallControl.dial(activity", ui)
+
+
 if __name__ == "__main__":
     unittest.main()
