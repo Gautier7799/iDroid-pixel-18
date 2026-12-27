@@ -136,14 +136,30 @@ static const char *call_number(xpc_object_t msg, char *out, size_t size) {
   return NULL;
 }
 
-/** The keys of a request, never its values: a number in a log is somebody's number. */
+static const char *idtl_xpc_type_name(xpc_object_t value) {
+  if (!value) return "null";
+  xpc_type_t t = xpc_get_type(value);
+  if (t == XPC_TYPE_STRING) return "string";
+  if (t == XPC_TYPE_INT64) return "int64";
+  if (t == XPC_TYPE_UINT64) return "uint64";
+  if (t == XPC_TYPE_BOOL) return "bool";
+  if (t == XPC_TYPE_DOUBLE) return "double";
+  if (t == XPC_TYPE_DATA) return "data";
+  if (t == XPC_TYPE_DICTIONARY) return "dict";
+  if (t == XPC_TYPE_ARRAY) return "array";
+  if (t == XPC_TYPE_UUID) return "uuid";
+  if (t == XPC_TYPE_NULL) return "null";
+  return "other";
+}
+
+/** Keys and XPC value types only — never values, numbers, or descriptions. */
 static void log_keys(xpc_object_t msg) {
-  NSMutableArray<NSString *> *keys = [NSMutableArray array];
+  NSMutableArray<NSString *> *fields = [NSMutableArray array];
   xpc_dictionary_apply(msg, ^bool(const char *key, xpc_object_t value) {
-    [keys addObject:[NSString stringWithUTF8String:key] ?: @"?"];
+    [fields addObject:[NSString stringWithFormat:@"%s:%s", key ?: "?", idtl_xpc_type_name(value)]];
     return true;
   });
-  NSLog(@"idroid-telephonyd: request keys: %@", [keys componentsJoinedByString:@","]);
+  NSLog(@"idroid-diag: commcenter keys=[%@]", [fields componentsJoinedByString:@", "]);
 }
 
 static const char *call_uuid(xpc_object_t msg, char *out, size_t size) {
