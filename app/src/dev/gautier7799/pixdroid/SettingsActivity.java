@@ -3109,11 +3109,12 @@ public final class SettingsActivity extends Activity {
                 .setPositiveButton(android.R.string.ok, (dialog, which) -> {
                     if (startingSafe || deleting) return;
                     startingSafe = true;
+                    final int asked = BackgroundService.ask();
                     final android.content.Context app = getApplicationContext();
                     new Thread(() -> {
                         String failure = null;
                         try {
-                            if (Kernel.safeBoot(app) != Kernel.State.RUNNING)
+                            if (Kernel.safeBoot(app, asked) != Kernel.State.RUNNING)
                                 failure = getString(R.string.safe_failed);
                         } catch (java.io.IOException | RuntimeException e) {
                             failure = getString(R.string.safe_failed) + " " + e.getMessage();

@@ -2,6 +2,7 @@
 """Boot with the app's own code around it, leave while it prepares, and see what becomes of the background service and of iOS."""
 
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import tempfile
@@ -205,10 +206,15 @@ class Installer { static boolean busy() { return false; } static int busyMessage
 class DownloadService { static boolean running() { return false; } }
 class Setup { static boolean needed(Context c) { return false; } }
 class Gpu {
-    enum Probe { REFUSED; boolean cpuRendering() { return false; } int message(Device d, boolean b) { return 0; } }
-    static boolean cpuAllowed(Context c, File home) { return true; }
+    enum Probe {
+        WORKS, REFUSED;
+        boolean cpuRendering() { return this == REFUSED; }
+        int message(Device d, boolean b) { return 0; }
+    }
+    static Probe result;
+    static boolean cpuAllowed(Context c, File home) { return false; }
     static boolean supportsHost() { return true; }
-    static Probe probe(Context c) { return Probe.REFUSED; }
+    static Probe probe(Context c) { Test.at("probe"); return result; }
 }
 class WifiLink { static void stop() {} }
 class ExitReport { static void finish() {} }
@@ -223,13 +229,21 @@ class WatchActivity {
 class MainActivity {
     static void onStart() { __OPENED__ }
 }
+class SettingsActivity {
+    /** OK to safe mode, on the main thread. Returns what its own thread then does. */
+    static Test.Start safe() {
+        final Context app = Test.app;
+        __ASKED__
+        return () -> __SAFE__;
+    }
+}
 
 class BackgroundService extends Context {
     static final String KEY = "key", STOP_ON_REMOVE = "stop";
     static final int START_NOT_STICKY = 2;
     static volatile BackgroundService running;
     static volatile boolean wanted;
-    static final AtomicInteger openings = new AtomicInteger();
+    __COUNTERS__
     void tap(int key) {}
     void stopSelf(int id) { stopSelf(); }
     void stopSelf() { if (running == this) running = null; }
@@ -255,7 +269,7 @@ class Kernel {
     static File home(Context c) { return new File("."); }
     static boolean panelAnswers(Context c) { return iOS; }
     static boolean panelAnswers(File f) { return iOS; }
-    static void awaitPanelGone(Context c) { Test.check(!iOS, "iOS was not ended"); }
+    static void awaitPanelGone(Context c) { Test.check(!iOS, "iOS was not ended"); Test.at("gone"); }
     static void saveMacPanelSpec(Context c, String spec) {}
     static void closeVideo() {}
     static void killAll() { iOS = false; }
@@ -282,6 +296,7 @@ class Test {
     static final Intent panel = new Intent(app, MainActivity.class);
     static String step;  // where the user acts
     static Runnable user;
+    static boolean unheard;  // Android had no service to tell of the swipe
 
     static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
 
@@ -312,7 +327,9 @@ class Test {
 
     static void swipe() {
         ActivityManager.tasks.clear();
-        BackgroundService.running.onTaskRemoved(panel);
+        BackgroundService s = BackgroundService.running;
+        unheard = s == null;
+        if (s != null) s.onTaskRemoved(panel);
     }
 
     static void open() {
@@ -333,11 +350,27 @@ class Test {
         return Kernel.iOS;
     }
 
+    static Start safe() {
+        Start[] go = {null};
+        onMain(() -> go[0] = SettingsActivity.safe());
+        return go[0];
+    }
+
+    static void refused(Start start) {
+        try {
+            start.run();
+        } catch (IOException e) {
+            return;
+        }
+        throw new AssertionError("safe mode started without a GPU");
+    }
+
     /** iOS is off, or runs with its service, and the panel is on the screen. */
     static void fresh(boolean running) {
         BackgroundService.stop();
         Kernel.iOS = running;
         Kernel.stats = null;
+        Gpu.result = Gpu.Probe.WORKS;
         ActivityManager.tasks.clear();
         onMain(() -> { open(); if (running) { BackgroundService.start(app); deliver(); } });
     }
@@ -346,16 +379,20 @@ class Test {
         Start first = () -> Kernel.boot(app);
         Start itself = () -> Kernel.restartsItself(app);
         Start menu = () -> Kernel.restartPhone(app);
-        Start safe = () -> Kernel.safeBoot(app);
+        Start safe = () -> safe().run();
         Object[][] starts = {{"a boot", first, false}, {"iOS's own restart", itself, true},
                 {"a restart from the menu", menu, true}, {"safe mode", safe, true}};
         StringBuilder wrong = new StringBuilder();
-        for (Object[] s : starts) for (String when : new String[] {"end", "clean-up", "preparation"}) {
-            if (s[1] == first && when.equals("end")) continue;
+        for (Object[] s : starts) for (String when : new String[] {"probe", "end", "gone", "clean-up", "preparation"}) {
+            if (s[1] == first && (when.equals("end") || when.equals("gone")) || s[1] != safe && when.equals("probe")) continue;
+            // From the end of the old iOS to the new boot these two have no service. Not covered.
+            boolean noService = when.equals("gone") && (s[1] == menu || s[1] == safe);
             for (boolean stop : new boolean[] {true, false}) {
                 Prefs.stopOnRemove = stop;
                 fresh((boolean) s[2]);
-                if (after((Start) s[1], when, Test::swipe) == stop)
+                boolean iOS = after((Start) s[1], when, Test::swipe);
+                check(unheard == noService, s[0] + ", at its " + when + (unheard ? ": no service" : ": a service, so test it"));
+                if (!noService && iOS == stop)
                     wrong.append("\n").append(s[0]).append(", swiped away at its ").append(when)
                             .append(stop ? ": iOS stays" : ": iOS ended with the setting off");
             }
@@ -371,8 +408,23 @@ class Test {
             check(after(first, when, () -> { swipe(); open(); }), "a swipe ended an iOS that is on the screen");
         }
         fresh(true);
-        check(after(() -> { synchronized (Kernel.class) { at("before"); Kernel.safeBoot(app); } }, "before", Test::swipe),
+        check(after(() -> { synchronized (Kernel.class) { at("before"); safe.run(); } }, "before", Test::swipe),
                 "a swipe ended the safe mode asked for after it");
+        fresh(true);
+        check(!after(() -> { Start go = safe(); synchronized (Kernel.class) { at("wait"); go.run(); } }, "wait", Test::swipe),
+                "a swipe while safe mode waits for a boot was lost");
+
+        // Safe mode is refused, and what ran goes on: until it is swiped away, before or after the request.
+        fresh(true);
+        Gpu.result = Gpu.Probe.REFUSED;
+        check(after(() -> refused(safe), "probe", () -> {}), "a refused safe mode ended iOS");
+        fresh(true);
+        Gpu.result = Gpu.Probe.REFUSED;
+        check(!after(() -> refused(safe), "probe", Test::swipe), "a swipe was lost with a refused safe mode");
+        fresh(true);
+        Gpu.result = Gpu.Probe.REFUSED;
+        check(!after(() -> { synchronized (Kernel.class) { at("before"); refused(safe); } }, "before", Test::swipe),
+                "a refused safe mode made an earlier swipe void");
         System.out.println("swiped away OK");
     }
 }
@@ -396,21 +448,34 @@ class KeepRunningTest(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires JDK")
     def test_swiped_away_during_a_boot(self):
-        """With "Shut down iOS on swipe" the swipe counts at every moment of a boot, and only for what was open."""
+        """With "Shut down iOS on swipe" a swipe counts whenever the service runs, and only for what was open.
+
+        Android tells nobody of a swipe while no service runs. A restart from the menu and safe mode have
+        such a moment, from the end of the old iOS to the new boot: it is not covered."""
         service = blocks("BackgroundService.java", "static void start(Context c)", "static void stop()",
-                         "public int onStartCommand(", "public void onTaskRemoved(", "static void opened()")
+                         "public int onStartCommand(", "public void onTaskRemoved(", "static void opened(", "static int ask()")
         kernel = blocks("Kernel.java", "static synchronized State boot(Context c)",
                         "private static State keptRunning(", "private static State startOrReconnect(",
                         "static synchronized State safeBoot(", "static int generation()", "static synchronized void switchTo(",
                         "private static void switchLocked(",
                         "static synchronized void restartPhone(", "private static synchronized boolean guestEnded(",
                         "static synchronized void shutdown(", "static synchronized void restart(")
-        opened = "BackgroundService.opened();"
-        shown = opened if opened in blocks("MainActivity.java", "protected void onStart()") else ""
+
+        def counted(code):
+            return "\n".join(line for line in code.splitlines() if "BackgroundService." in line and "opened(" in line
+                             or "BackgroundService.ask()" in line)
+
+        shown = counted(blocks("MainActivity.java", "protected void onStart()"))
+        safe_start = blocks("SettingsActivity.java", "private void safeStart()")
+        asked = counted(safe_start[:safe_start.index("new Thread(")])  # still on the main thread
+        counters = "\n".join(re.findall(r"^    private (static (?:final )?\w+ (?:openings|current)\b.*;)$",
+                                         (PANEL / "BackgroundService.java").read_text(encoding="utf-8"), re.M))
+        safe = re.search(r"Kernel\.safeBoot\([^()]*\)", safe_start).group()
         with tempfile.TemporaryDirectory() as d:
             files = dict(ANDROID)
             files["Test.java"] = (SWIPED.replace("__SERVICE__", service).replace("__KERNEL__", kernel)
-                                  .replace("__OPENED__", shown))
+                                  .replace("__OPENED__", shown).replace("__ASKED__", asked)
+                                  .replace("__SAFE__", safe).replace("__COUNTERS__", counters))
             for name, text in files.items():
                 path = Path(d) / name
                 path.parent.mkdir(parents=True, exist_ok=True)

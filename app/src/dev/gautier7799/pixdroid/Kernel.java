@@ -125,7 +125,8 @@ final class Kernel {
         return true;
     }
 
-    static synchronized State safeBoot(Context c) throws IOException {
+    /** `asked`: BackgroundService.ask() as the user asked for it, before the wait for a boot and the GPU's probe. */
+    static synchronized State safeBoot(Context c, int asked) throws IOException {
         if (shuttingDown) return State.FAILED;
         if (Device.current(c) != Device.PHONE || !hasFirmware(c) || Setup.needed(c))
             throw new IOException(c.getString(R.string.safe_setup));
@@ -141,7 +142,7 @@ final class Kernel {
                 throw new IOException(c.getString(!Gpu.supportsHost() ? R.string.gpu_required_android
                         : probe == Gpu.Probe.REFUSED ? R.string.gpu_required : probe.message(Device.PHONE, false)));
         }
-        BackgroundService.opened();
+        BackgroundService.opened(asked);
         offline(c);
         return keptRunning(c, () -> boot(c, true));
     }
