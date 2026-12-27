@@ -75,6 +75,12 @@ class CallUi(unittest.TestCase):
         self.assertIn("CallControl.normalize(typed.getText().toString()).isEmpty()", ui)
         self.assertIn("لوحة الأرقام في هذا الصندوق", ui)
 
+    def test_a_call_telecom_will_not_place_is_placed_by_the_dialer_android_has(self):
+        control = (APP / "CallControl.java").read_text()
+        self.assertIn("static String dialler(Context c, String digits)", control)
+        self.assertIn("Intent.ACTION_CALL", control)
+        self.assertIn("Intent.ACTION_DIAL", control)
+
     def test_a_digit_of_an_arabic_keypad_is_a_digit(self):
         control = (APP / "CallControl.java").read_text()
         self.assertIn("u0660", control)

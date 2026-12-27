@@ -4,6 +4,7 @@ package dev.gautier7799.pixdroid;
 
 import android.Manifest;
 import android.content.Context;
+import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Build;
@@ -151,8 +152,33 @@ final class CallControl {
         } catch (SecurityException e) {
             return REFUSED_SECURITY;
         } catch (RuntimeException e) {
-            // No dialer behind Telecom, or Android refused a call from the background.
-            return REFUSED_TELECOM;
+            // No dialer behind Telecom, or Android refused a call from the background: the
+            // dialer Android itself has is asked, which is what a pixel's SIM answers to.
+            return dialler(c, normalize(number));
+        }
+    }
+
+    /**
+     * The call placed by whichever dialer Android has, for when Telecom's placeCall raises.
+     * ACTION_CALL places it; a phone with no dialer to place it makes ACTION_DIAL show the
+     * number instead, which is still a call one tap away.
+     */
+    static String dialler(Context c, String digits) {
+        if (digits.isEmpty()) return REFUSED_NUMBER;
+        try {
+            c.startActivity(new Intent(Intent.ACTION_CALL, Uri.fromParts("tel", digits, null))
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            return "";
+        } catch (SecurityException e) {
+            return REFUSED_SECURITY;
+        } catch (RuntimeException e) {
+            try {
+                c.startActivity(new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", digits, null))
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                return "";
+            } catch (RuntimeException none) {
+                return REFUSED_TELECOM;
+            }
         }
     }
 
