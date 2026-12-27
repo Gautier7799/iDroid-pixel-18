@@ -1294,8 +1294,8 @@ public final class MainActivity extends Activity {
             if (Kernel.ended()) Kernel.awaitPhantomKill(Kernel.generation(), 1500);
             boolean first = Setup.firstBoot(app);  // before the boot: it makes what tells
             BootStats previous = Kernel.stats;
-            // The service follows the guest, not the Activity connection. Keep the
-            // decision with boot so an old failure cannot stop a newer guest.
+            // The background service follows the guest, not the Activity connection:
+            // Kernel.boot starts it, and stops it if the boot fails.
             synchronized (Kernel.class) {
                 if (Kernel.needsSetup(app)) {
                     runOnUiThread(() -> openSetup(startLink));
@@ -1303,12 +1303,10 @@ public final class MainActivity extends Activity {
                 }
                 Kernel.State state = Kernel.boot(app);
                 if (state != Kernel.State.RUNNING) {
-                    BackgroundService.stop();
                     boolean gpu = state == Kernel.State.FAILED && Kernel.gpuRequired();
                     runOnUiThread(() -> showBootFailure(startLink, state, gpu));
                     return;
                 }
-                BackgroundService.start(app);
             }
             // The Mac has no SendToAndroid poller. Refresh Android's cached roots after repair.
             if (Device.current(app) == Device.MAC) IosFiles.rootsChanged(app);

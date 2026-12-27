@@ -82,8 +82,33 @@ final class Kernel {
     /** Boots iOS unless it is running already (from this or an earlier app process). */
     static synchronized State boot(Context c) {
         if (shuttingDown) return State.FAILED;
-        return boot(c, false);
+        return keptRunning(c, () -> startOrReconnect(c));
     }
+
+    /**
+     * A boot, with the service that keeps iOS running in the background asked for before it: its
+     * preparation can take long, and Android refuses the service to an app that has left the
+     * screen meanwhile. A boot that fails ends the service.
+     */
+    private static State keptRunning(Context c, java.util.function.Supplier<State> boot) {
+        State state = State.FAILED;
+        BackgroundService.start(c);
+        try {
+            state = boot.get();
+        } finally {
+            if (state != State.RUNNING) BackgroundService.stop();
+        }
+        return state;
+    }
+
+    private static State startOrReconnect(Context c) {
+        if (WatchActivity.companion) {
+            return WatchActivity.locked(c, () -> {
+                if (!WatchActivity.available(c) || !panelAnswers(new File(c.getFilesDir(), "panel.sock")))
+                    return State.FAILED;
+                return boot(c, false);
+            });
+        }
 
     /**
      * Whether no guest is running and the setup guide must run before starting one again
@@ -117,7 +142,7 @@ final class Kernel {
                         : probe == Gpu.Probe.REFUSED ? R.string.gpu_required : probe.message(Device.PHONE, false)));
         }
         offline(c);
-        return boot(c, true);
+        return keptRunning(c, () -> boot(c, true));
     }
 
     private static State boot(Context c, boolean safe) {
@@ -875,7 +900,10 @@ final class Kernel {
         }
         boolean restart = end == End.RESTART;
         Log.i(TAG, "iOS ended itself: " + (restart ? "restart" : "shut down"));
-        shutdown();
+        if (restart) {
+            powerOff();  // the service stays: in the background Android would refuse the next one
+            awaitPanelGone(app);
+        } else shutdown();
         EndListener listener = onEnd;
         if (listener != null) listener.onEnd(restart);
         else if (restart) boot(app);
@@ -951,6 +979,14 @@ final class Kernel {
     /** Powers the phone off: ends every guest process. */
     static synchronized void shutdown() {
         BackgroundService.stop();
+        powerOff();
+    }
+
+    /**
+     * Ends the guest and what follows it, but not the background service: a guest that restarts
+     * itself is booted again in the background, where Android would refuse a new service.
+     */
+    private static void powerOff() {
         WifiLink.stop();
         TelephonyLink.stop();
         ExitReport.finish();
