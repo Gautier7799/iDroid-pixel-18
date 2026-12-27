@@ -836,6 +836,35 @@ static id default_carrier_bundle_value(NSString *key) {
 @property(nonatomic, strong) Protocol *delegateProtocol;
 @end
 
+
+// Stage 0 diagnostics: log invocation metadata only, never argument values.
+static NSString *idtl_diag_arg_meta(NSInvocation *inv, NSUInteger idx, const char *type) {
+  if (!type || type[0] != '@') return @"-";
+  __unsafe_unretained id obj = nil;
+  [inv getArgument:&obj atIndex:(NSInteger)idx];
+  if (!obj) return @"(nil)";
+  if (type[1] == '?') {
+    const char *bsig = _Block_signature ? _Block_signature((__bridge void *)obj) : NULL;
+    return [NSString stringWithFormat:@"Block(%s)", (bsig && bsig[0]) ? bsig : "no-sig"];
+  }
+  return NSStringFromClass([obj class]) ?: @"(unknown)";
+}
+
+static void idtl_log_xpc_invocation_meta(NSString *selName, NSInvocation *inv) {
+  NSMethodSignature *sig = inv.methodSignature;
+  const char *ret = sig ? sig.methodReturnType : NULL;
+  NSUInteger argc = sig ? sig.numberOfArguments : 0;
+  NSMutableArray<NSString *> *parts = [NSMutableArray array];
+  for (NSUInteger i = 2; i < argc; i++) {
+    const char *t = [sig getArgumentTypeAtIndex:i];
+    [parts addObject:[NSString stringWithFormat:@"%lu:%s:%@",
+                      (unsigned long)i, t ? t : "?",
+                      idtl_diag_arg_meta(inv, i, t)]];
+  }
+  NSLog(@"idroid-diag: CTXPC sel=%@ ret=%s args=[%@]",
+        selName, ret ? ret : "?", [parts componentsJoinedByString:@", "]);
+}
+
 @implementation IDroidCTXPCService
 
 - (void)ping:(void (^)(NSError *))completion {
@@ -849,6 +878,19 @@ static id default_carrier_bundle_value(NSString *key) {
   dispatch_once(&once, ^{
     loggedReqs = [NSMutableSet set];
   });
+  SEL performSel = NSSelectorFromString(@"performRequestWithHandler:completionHandler:");
+  BOOL hasPerform = request && [request respondsToSelector:performSel];
+  const char *replySig = (completion && _Block_signature)
+                             ? _Block_signature((__bridge void *)completion) : NULL;
+  NSString *diagKey = [NSString stringWithFormat:@"%@:%d", reqClass, hasPerform ? 1 : 0];
+  @synchronized(loggedReqs) {
+    if (![loggedReqs containsObject:diagKey]) {
+      [loggedReqs addObject:diagKey];
+      NSLog(@"idroid-diag: sendRequest class=%@ super=%@ perform=%d replySig=%s",
+            reqClass, request ? (NSStringFromClass([request superclass]) ?: @"(none)") : @"(none)",
+            hasPerform ? 1 : 0, (replySig && replySig[0]) ? replySig : "no-sig");
+    }
+  }
 
   if (!request) {
     if (completion) completion(nil, enotsup_error(@"nil CTXPCRequestMessage"));
@@ -858,8 +900,7 @@ static id default_carrier_bundle_value(NSString *key) {
   // Many iOS 27 CoreTelephony CTXPCRequestMessage subclasses implement
   // performRequestWithHandler:completionHandler: and dispatch onto CTXPCServiceInterface.
   // Wrap in @try/@catch and never return (nil, nil) so callers never crash indexing nil.
-  SEL performSel = NSSelectorFromString(@"performRequestWithHandler:completionHandler:");
-  if ([request respondsToSelector:performSel]) {
+  if (hasPerform) {
     __block BOOL completed = NO;
     void (^wrapped)(id, NSError *) = ^(id response, NSError *error) {
       if (completed) return;
@@ -878,8 +919,8 @@ static id default_carrier_bundle_value(NSString *key) {
       @synchronized(loggedReqs) {
         if (![loggedReqs containsObject:reqClass]) {
           [loggedReqs addObject:reqClass];
-          NSLog(@"idroid-telephonyd: sendRequest %@ threw %@ (%@) -> ENOTSUP",
-                reqClass, ex.name, ex.reason);
+          NSLog(@"idroid-telephonyd: sendRequest %@ threw %@ -> ENOTSUP",
+                reqClass, ex.name);
         }
       }
       wrapped(nil, enotsup_error(reqClass));
@@ -1505,9 +1546,13 @@ static bool idtl_call_forward(NSString *selName, NSInvocation *invocation) {
 
 - (void)forwardInvocation:(NSInvocation *)anInvocation {
   NSString *selName = NSStringFromSelector(anInvocation.selector);
-  // A call the Phone app asked for goes to the phone; it is not an unhandled selector.
-  if (idtl_call_forward(selName, anInvocation)) {
-    // Answered as taken: the client's own reply follows below, and the state frames carry on.
+  // Stage 0 is passive by default. Re-enable legacy forwarding only for an explicit
+  // controlled experiment; its selector/argument heuristics are not yet ABI-verified.
+  const char *forwardEnv = getenv("IDROID_CALL_CTXPC_FORWARD");
+  if (forwardEnv && strcmp(forwardEnv, "1") == 0) {
+    if (idtl_call_forward(selName, anInvocation)) {
+      // Legacy forwarding was explicitly enabled for a controlled experiment.
+    }
   }
   static NSMutableSet<NSString *> *loggedSels;
   static dispatch_once_t once;
@@ -1517,6 +1562,7 @@ static bool idtl_call_forward(NSString *selName, NSInvocation *invocation) {
   @synchronized(loggedSels) {
     if (![loggedSels containsObject:selName]) {
       [loggedSels addObject:selName];
+      idtl_log_xpc_invocation_meta(selName, anInvocation);
       NSLog(@"idroid-telephonyd: UNHANDLED CTXPC selector: %@", selName);
     }
   }
