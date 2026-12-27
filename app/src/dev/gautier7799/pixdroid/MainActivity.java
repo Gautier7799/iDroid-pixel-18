@@ -1613,7 +1613,7 @@ public final class MainActivity extends Activity {
         CellStatusMonitor.stop();
         TelephonyLink.stop();
         CellularLink.stop();
-        CallEvents.stop(this);
+        CallLink.stop();
         // SmsLink keeps running with iOS: BackgroundService holds the process, so a message
         // that arrives while the app is off-screen is carried over, not missed.
         if (displayManager != null) displayManager.unregisterDisplayListener(displayListener);
