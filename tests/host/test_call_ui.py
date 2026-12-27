@@ -63,6 +63,23 @@ class CallUi(unittest.TestCase):
         self.assertIn("t.isInCall()", control)
         self.assertNotIn("postDelayed(started, 9000)", ui)
 
+    def test_the_panel_types_its_own_number(self):
+        ui = (APP / "CallUi.java").read_text()
+        # The keypad drawn below the panel belongs to the guest's phone app: its digits stay
+        # there, so a number typed on it never reaches the field this panel dials.
+        self.assertIn("private void key(String key)", ui)
+        self.assertIn("typed.append(key)", ui)
+        self.assertIn('"⌫"', ui)
+        self.assertIn("k.setOnClickListener(v -> key(key))", ui)
+        # An empty field says where the digits are instead of calling them invalid.
+        self.assertIn("CallControl.normalize(typed.getText().toString()).isEmpty()", ui)
+        self.assertIn("لوحة الأرقام في هذا الصندوق", ui)
+
+    def test_a_digit_of_an_arabic_keypad_is_a_digit(self):
+        control = (APP / "CallControl.java").read_text()
+        self.assertIn("u0660", control)
+        self.assertIn("u06F0", control)
+
     def test_a_new_listener_hears_where_the_phone_already_is(self):
         link = (APP / "CallLink.java").read_text()
         self.assertIn("static void setListener(Listener l)", link)

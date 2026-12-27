@@ -50,6 +50,9 @@ final class CallControl {
         StringBuilder kept = new StringBuilder(number.length());
         for (int i = 0; i < number.length(); i++) {
             char ch = number.charAt(i);
+            // The keypad of an Arabic phone types ٠١٢…: a number pasted from it is a number.
+            if (ch >= '\u0660' && ch <= '\u0669') ch = (char) ('0' + (ch - '\u0660'));
+            else if (ch >= '\u06F0' && ch <= '\u06F9') ch = (char) ('0' + (ch - '\u06F0'));
             if ((ch >= '0' && ch <= '9') || ch == '+' || ch == '*' || ch == '#' || ch == ',' || ch == ';') {
                 kept.append(ch);
             }

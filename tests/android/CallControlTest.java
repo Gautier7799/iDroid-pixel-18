@@ -38,6 +38,10 @@ public final class CallControlTest {
         number("079-123-4567", "0791234567", true);
         number("(079) 123 4567", "0791234567", true);
         number("*100#", "*100#", true);
+        // An Arabic keypad types ٠١٢…; those are digits, and a dial from them goes ahead.
+        number("\u0660\u0661\u0662\u0663\u0664\u0665\u0666\u0667\u0668\u0669", "0123456789", true);
+        number("\u0664\u0665\u0666 \u0661\u0662\u0663", "456123", true);
+        number("\u06F1\u06F2\u06F3", "123", true);
         number("", "", false);
         number("abc", "", false);
         number("1", "1", false);                       // one digit is not a number

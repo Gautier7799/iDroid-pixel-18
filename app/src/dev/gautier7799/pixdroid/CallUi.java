@@ -103,6 +103,27 @@ final class CallUi {
         typed.setMinWidth(dp(200));
         sheet.addView(typed);
 
+        // The keypad on the screen below belongs to the guest's own phone app: it draws the
+        // digits and keeps them, so a number typed there never reaches this field. These keys
+        // are this panel's, and what they type is what `اتصال` dials.
+        LinearLayout pad = new LinearLayout(a);
+        pad.setOrientation(LinearLayout.VERTICAL);
+        sheet.addView(pad);
+        for (String[] keys : new String[][] {
+                {"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {"*", "0", "#"}, {"⌫", "+"}}) {
+            LinearLayout row = new LinearLayout(a);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_HORIZONTAL);
+            pad.addView(row);
+            for (String key : keys) {
+                Button k = button(key, Color.parseColor("#3A3A3C"));
+                LinearLayout.LayoutParams kp = new LinearLayout.LayoutParams(dp(64), dp(44));
+                kp.setMargins(dp(2), dp(2), dp(2), dp(2));
+                row.addView(k, kp);
+                k.setOnClickListener(v -> key(key));
+            }
+        }
+
         LinearLayout buttons = new LinearLayout(a);
         buttons.setOrientation(LinearLayout.HORIZONTAL);
         buttons.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -212,8 +233,24 @@ final class CallUi {
         }
     }
 
+    /** One key of the panel's keypad: a digit of its field, or one taken back. */
+    private void key(String key) {
+        if ("⌫".equals(key)) {
+            String t = typed.getText().toString();
+            if (!t.isEmpty()) typed.setText(t.substring(0, t.length() - 1));
+        } else {
+            typed.append(key);
+        }
+        typed.setSelection(typed.getText().length());
+    }
+
     /** Asks Telecom for the number typed, and says why if it would not be asked. */
     private void place() {
+        if (CallControl.normalize(typed.getText().toString()).isEmpty()) {
+            say("اكتب الرقم في الحقل: لوحة الأرقام في هذا الصندوق هي لوحة الاتصال، ولوحة الشاشة خلفه للضيف");
+            typed.requestFocus();
+            return;
+        }
         String refusal = CallControl.dial(activity, typed.getText().toString());
         if (refusal.isEmpty()) {
             say("جارٍ الاتصال…");
