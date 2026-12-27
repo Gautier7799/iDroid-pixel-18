@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
-"""Boot with the app's own code around it, leave while it prepares, and see what becomes of the background service."""
+"""Boot with the app's own code around it, leave while it prepares, and see what becomes of the background service and of iOS."""
 
 from pathlib import Path
 import shutil
@@ -141,6 +141,244 @@ class Test {
 """
 
 
+ANDROID = {
+    "android/content/ComponentName.java": """package android.content;
+        public class ComponentName {
+            final Class<?> name;
+            public ComponentName(Object context, Class<?> name) { this.name = name; }
+            @Override public boolean equals(Object o) { return o instanceof ComponentName && ((ComponentName) o).name == name; }
+        }""",
+    "android/content/Intent.java": """package android.content;
+        public class Intent {
+            final ComponentName component;
+            public Intent(Object context, Class<?> name) { component = new ComponentName(context, name); }
+            public ComponentName getComponent() { return component; }
+            public int getIntExtra(String key, int none) { return none; }
+        }""",
+    "android/app/ActivityManager.java": """package android.app;
+        public class ActivityManager {
+            public static final java.util.List<AppTask> tasks = new java.util.concurrent.CopyOnWriteArrayList<>();
+            public java.util.List<AppTask> getAppTasks() { return tasks; }
+            public static class AppTask {
+                final TaskInfo info = new TaskInfo();
+                public AppTask(android.content.Intent base) { info.baseIntent = base; }
+                public TaskInfo getTaskInfo() { return info; }
+            }
+            public static class TaskInfo { public android.content.Intent baseIntent; }
+        }""",
+}
+
+SWIPED = r"""
+import android.app.ActivityManager;
+import android.content.Intent;
+import java.io.File;
+import java.io.IOException;
+import java.util.concurrent.atomic.AtomicInteger;
+
+class Prefs {
+    static boolean stopOnRemove;
+    boolean getBoolean(String key, boolean none) { return stopOnRemove; }
+}
+class R { static class string { static int safe_setup, settings_device_busy, gpu_required, gpu_required_android; } }
+class Context {
+    static final int MODE_PRIVATE = 0;
+    static volatile boolean pending;
+    void startForegroundService(Intent i) { pending = true; }
+    Context getApplicationContext() { return this; }
+    Prefs getSharedPreferences(String name, int mode) { return new Prefs(); }
+    <T> T getSystemService(Class<T> c) { return c.cast(new ActivityManager()); }
+    String getString(int id) { return ""; }
+    File getFilesDir() { return new File("."); }
+}
+class Log {
+    static void w(String tag, String what, Throwable t) { throw new AssertionError(what, t); }
+    static void i(String tag, String what) {}
+}
+enum Device {
+    PHONE;
+    static Device current(Context c) { return PHONE; }
+    static void select(Context c, Device d) {}
+    File home(Context c) { return new File("."); }
+}
+class InstallJobs { InstallJobs(File home) {} boolean guestBusy() { return false; } }
+class Installer { static boolean busy() { return false; } static int busyMessage() { return 0; } }
+class DownloadService { static boolean running() { return false; } }
+class Setup { static boolean needed(Context c) { return false; } }
+class Gpu {
+    enum Probe { REFUSED; boolean cpuRendering() { return false; } int message(Device d, boolean b) { return 0; } }
+    static boolean cpuAllowed(Context c, File home) { return true; }
+    static boolean supportsHost() { return true; }
+    static Probe probe(Context c) { return Probe.REFUSED; }
+}
+class WifiLink { static void stop() {} }
+class ExitReport { static void finish() {} }
+class NativeStopwatch { static void stop() {} }
+class WatchActivity {
+    static final boolean companion = false;
+    static class KeepAlive {}
+    static boolean available(Context c) { return true; }
+    static void retire(Context c) { Test.at("end"); }
+    static <T> T locked(Context c, java.util.function.Supplier<T> action) { return action.get(); }
+}
+class MainActivity {
+    static void onStart() { __OPENED__ }
+}
+
+class BackgroundService extends Context {
+    static final String KEY = "key", STOP_ON_REMOVE = "stop";
+    static final int START_NOT_STICKY = 2;
+    static volatile BackgroundService running;
+    static volatile boolean wanted;
+    static final AtomicInteger openings = new AtomicInteger();
+    void tap(int key) {}
+    void stopSelf(int id) { stopSelf(); }
+    void stopSelf() { if (running == this) running = null; }
+    void show() {}
+    __SERVICE__
+}
+
+class Kernel {
+    enum State { NO_FIRMWARE, RUNNING, FAILED }
+    enum End { HALT, RESTART, UNKNOWN }
+    interface EndListener { void onEnd(boolean restart); }
+    static final String TAG = "test";
+    static final Object bootLock = new Object();
+    static boolean shuttingDown;
+    static volatile int generation;
+    static volatile EndListener onEnd;
+    static Object stats;
+    static Process process;
+    static String activeMacPanelSpec;
+    static volatile boolean iOS;  // it runs
+
+    static boolean hasFirmware(Context c) { return true; }
+    static File home(Context c) { return new File("."); }
+    static boolean panelAnswers(Context c) { return iOS; }
+    static boolean panelAnswers(File f) { return iOS; }
+    static void awaitPanelGone(Context c) { Test.check(!iOS, "iOS was not ended"); }
+    static void saveMacPanelSpec(Context c, String spec) {}
+    static void closeVideo() {}
+    static void killAll() { iOS = false; }
+    static void powerOff(Context c, boolean companion) { Test.at("end"); iOS = false; stats = null; }
+    static End takeEnd(File marker, int status) { return End.RESTART; }
+    static void offline(Context c) { switchTo(c, Device.PHONE); }
+    static void restartsItself(Context c) { guestEnded(c, null, new File("none"), generation); }
+
+    /** The order of the real one: what an earlier boot left goes, the boot gets its number, the preparation follows. */
+    static State boot(Context c, boolean safe) {
+        if (iOS) return State.RUNNING;
+        Test.at("clean-up");
+        synchronized (bootLock) { ++generation; }
+        stats = new Object();
+        Test.at("preparation");
+        iOS = true;
+        return State.RUNNING;
+    }
+    __KERNEL__
+}
+
+class Test {
+    static final Context app = new Context();
+    static final Intent panel = new Intent(app, MainActivity.class);
+    static String step;  // where the user acts
+    static Runnable user;
+
+    static void check(boolean ok, String what) { if (!ok) throw new AssertionError(what); }
+
+    /** Runs on Android's main thread, which may not wait for the boot that goes on meanwhile. */
+    static void onMain(Runnable r) {
+        Throwable[] failed = {null};
+        Thread t = new Thread(r, "main thread");
+        t.setUncaughtExceptionHandler((thread, e) -> failed[0] = e);
+        t.start();
+        try { t.join(10000); } catch (InterruptedException e) { throw new AssertionError(e); }
+        check(!t.isAlive(), "the main thread waits for a boot");
+        if (failed[0] != null) throw new AssertionError(failed[0]);
+    }
+
+    /** Android starts the service that was asked for. */
+    static void deliver() {
+        if (!Context.pending) return;
+        Context.pending = false;
+        BackgroundService s = BackgroundService.running;
+        (s != null ? s : new BackgroundService()).onStartCommand(panel, 0, 1);
+    }
+
+    static void at(String now) {
+        if (!now.equals(step)) return;
+        step = null;
+        onMain(() -> { deliver(); user.run(); });
+    }
+
+    static void swipe() {
+        ActivityManager.tasks.clear();
+        BackgroundService.running.onTaskRemoved(panel);
+    }
+
+    static void open() {
+        MainActivity.onStart();
+        ActivityManager.tasks.add(new ActivityManager.AppTask(panel));
+    }
+
+    interface Start { void run() throws IOException; }
+
+    /** The user does `what` at `when` of `start`. Returns whether iOS runs in the end. */
+    static boolean after(Start start, String when, Runnable what) throws Exception {
+        step = when;
+        user = what;
+        start.run();
+        check(step == null, "never came to: " + when);
+        onMain(Test::deliver);
+        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().equals("removed-panel")) t.join(10000);
+        return Kernel.iOS;
+    }
+
+    /** iOS is off, or runs with its service, and the panel is on the screen. */
+    static void fresh(boolean running) {
+        BackgroundService.stop();
+        Kernel.iOS = running;
+        Kernel.stats = null;
+        ActivityManager.tasks.clear();
+        onMain(() -> { open(); if (running) { BackgroundService.start(app); deliver(); } });
+    }
+
+    public static void main(String[] args) throws Exception {
+        Start first = () -> Kernel.boot(app);
+        Start itself = () -> Kernel.restartsItself(app);
+        Start menu = () -> Kernel.restartPhone(app);
+        Start safe = () -> Kernel.safeBoot(app);
+        Object[][] starts = {{"a boot", first, false}, {"iOS's own restart", itself, true},
+                {"a restart from the menu", menu, true}, {"safe mode", safe, true}};
+        StringBuilder wrong = new StringBuilder();
+        for (Object[] s : starts) for (String when : new String[] {"end", "clean-up", "preparation"}) {
+            if (s[1] == first && when.equals("end")) continue;
+            for (boolean stop : new boolean[] {true, false}) {
+                Prefs.stopOnRemove = stop;
+                fresh((boolean) s[2]);
+                if (after((Start) s[1], when, Test::swipe) == stop)
+                    wrong.append("\n").append(s[0]).append(", swiped away at its ").append(when)
+                            .append(stop ? ": iOS stays" : ": iOS ended with the setting off");
+            }
+        }
+        check(wrong.length() == 0, wrong.toString());
+
+        // An old swipe, and what the user has asked for since. The list of tasks may not show it yet.
+        Prefs.stopOnRemove = true;
+        for (String when : new String[] {"clean-up", "preparation"}) {
+            fresh(false);
+            check(after(first, when, () -> { swipe(); MainActivity.onStart(); }), "a swipe ended an iOS opened after it");
+            fresh(false);
+            check(after(first, when, () -> { swipe(); open(); }), "a swipe ended an iOS that is on the screen");
+        }
+        fresh(true);
+        check(after(() -> { synchronized (Kernel.class) { at("before"); Kernel.safeBoot(app); } }, "before", Test::swipe),
+                "a swipe ended the safe mode asked for after it");
+        System.out.println("swiped away OK");
+    }
+}
+"""
+
+
 class KeepRunningTest(unittest.TestCase):
     @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires JDK")
     def test_left_during_a_boot(self):
@@ -155,6 +393,32 @@ class KeepRunningTest(unittest.TestCase):
             result = subprocess.run(["java", "-cp", d, "Test"], capture_output=True, text=True, timeout=60)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("keep running OK", result.stdout)
+
+    @unittest.skipUnless(shutil.which("javac") and shutil.which("java"), "requires JDK")
+    def test_swiped_away_during_a_boot(self):
+        """With "Shut down iOS on swipe" the swipe counts at every moment of a boot, and only for what was open."""
+        service = blocks("BackgroundService.java", "static void start(Context c)", "static void stop()",
+                         "public int onStartCommand(", "public void onTaskRemoved(", "static void opened()")
+        kernel = blocks("Kernel.java", "static synchronized State boot(Context c)",
+                        "private static State keptRunning(", "private static State startOrReconnect(",
+                        "static synchronized State safeBoot(", "static int generation()", "static synchronized void switchTo(",
+                        "private static void switchLocked(",
+                        "static synchronized void restartPhone(", "private static synchronized boolean guestEnded(",
+                        "static synchronized void shutdown(", "static synchronized void restart(")
+        opened = "BackgroundService.opened();"
+        shown = opened if opened in blocks("MainActivity.java", "protected void onStart()") else ""
+        with tempfile.TemporaryDirectory() as d:
+            files = dict(ANDROID)
+            files["Test.java"] = (SWIPED.replace("__SERVICE__", service).replace("__KERNEL__", kernel)
+                                  .replace("__OPENED__", shown))
+            for name, text in files.items():
+                path = Path(d) / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8")
+            subprocess.run(["javac", "-encoding", "UTF-8", "-d", d, *files], cwd=d, check=True, timeout=60)
+            result = subprocess.run(["java", "-cp", d, "Test"], capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("swiped away OK", result.stdout)
 
 
 if __name__ == "__main__":

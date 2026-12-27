@@ -1263,6 +1263,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onStart() {
         super.onStart();
+        // The user asks for the device now: a swipe of the panel away from here counts from now on,
+        // also while iOS is still starting.
+        BackgroundService.opened(BackgroundService.ask());
         if (displayManager != null) {
             if (Build.VERSION.SDK_INT >= 36) registerDisplayListenerApi36();
             else displayManager.registerDisplayListener(displayListener, volumeHandler);

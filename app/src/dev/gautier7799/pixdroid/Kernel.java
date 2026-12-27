@@ -141,6 +141,7 @@ final class Kernel {
                 throw new IOException(c.getString(!Gpu.supportsHost() ? R.string.gpu_required_android
                         : probe == Gpu.Probe.REFUSED ? R.string.gpu_required : probe.message(Device.PHONE, false)));
         }
+        BackgroundService.opened();
         offline(c);
         return keptRunning(c, () -> boot(c, true));
     }
