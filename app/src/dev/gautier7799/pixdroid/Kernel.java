@@ -58,7 +58,7 @@ final class Kernel {
     private static int analyzedBoot;
     private static int phantomKilledBoot;
 
-    enum State { NO_FIRMWARE, RUNNING, FAILED }
+    enum State { NO_FIRMWARE, RUNNING, FAILED, SWIPED_AWAY }
 
     /** The last boot needed a working GPU host. Setup checks the device separately. */
     private static volatile boolean gpuRequired;
@@ -128,6 +128,7 @@ final class Kernel {
     /** `asked`: BackgroundService.ask() as the user asked for it, before the wait for a boot and the GPU's probe. */
     static synchronized State safeBoot(Context c, int asked) throws IOException {
         if (shuttingDown) return State.FAILED;
+        if (BackgroundService.swipedAway(asked)) return State.SWIPED_AWAY;
         if (Device.current(c) != Device.PHONE || !hasFirmware(c) || Setup.needed(c))
             throw new IOException(c.getString(R.string.safe_setup));
         if (DownloadService.running())

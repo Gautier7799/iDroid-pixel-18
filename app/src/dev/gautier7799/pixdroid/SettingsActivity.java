@@ -3114,7 +3114,8 @@ public final class SettingsActivity extends Activity {
                     new Thread(() -> {
                         String failure = null;
                         try {
-                            if (Kernel.safeBoot(app, asked) != Kernel.State.RUNNING)
+                            Kernel.State state = Kernel.safeBoot(app, asked);
+                            if (state != Kernel.State.RUNNING && state != Kernel.State.SWIPED_AWAY)
                                 failure = getString(R.string.safe_failed);
                         } catch (java.io.IOException | RuntimeException e) {
                             failure = getString(R.string.safe_failed) + " " + e.getMessage();
@@ -3123,8 +3124,10 @@ public final class SettingsActivity extends Activity {
                         runOnUiThread(() -> {
                             startingSafe = false;
                             if (isDestroyed() || isFinishing()) return;
-                            if (error == null) reopenMainActivityAfterRestart();
-                            else android.widget.Toast.makeText(this, error, android.widget.Toast.LENGTH_LONG).show();
+                            if (error == null) {
+                                // Swiped away meanwhile, the panel stays away: it would boot a normal iOS.
+                                if (!BackgroundService.swipedSince(asked)) reopenMainActivityAfterRestart();
+                            } else android.widget.Toast.makeText(this, error, android.widget.Toast.LENGTH_LONG).show();
                         });
                     }, "safe boot").start();
                 }).show();

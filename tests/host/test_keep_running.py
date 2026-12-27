@@ -167,6 +167,13 @@ ANDROID = {
             }
             public static class TaskInfo { public android.content.Intent baseIntent; }
         }""",
+    "android/widget/Toast.java": """package android.widget;
+        public class Toast {
+            public static final int LENGTH_LONG = 1;
+            public static int shown;
+            public static Toast makeText(Object context, String text, int length) { return new Toast(); }
+            public void show() { shown++; }
+        }""",
 }
 
 SWIPED = r"""
@@ -180,7 +187,7 @@ class Prefs {
     static boolean stopOnRemove;
     boolean getBoolean(String key, boolean none) { return stopOnRemove; }
 }
-class R { static class string { static int safe_setup, settings_device_busy, gpu_required, gpu_required_android; } }
+class R { static class string { static int safe_setup, settings_device_busy, gpu_required, gpu_required_android, safe_failed; } }
 class Context {
     static final int MODE_PRIVATE = 0;
     static volatile boolean pending;
@@ -201,9 +208,9 @@ enum Device {
     static void select(Context c, Device d) {}
     File home(Context c) { return new File("."); }
 }
-class InstallJobs { InstallJobs(File home) {} boolean guestBusy() { return false; } }
-class Installer { static boolean busy() { return false; } static int busyMessage() { return 0; } }
-class DownloadService { static boolean running() { return false; } }
+class InstallJobs { static volatile boolean busy; InstallJobs(File home) {} boolean guestBusy() { return busy; } }
+class Installer { static volatile boolean busy; static boolean busy() { return busy; } static int busyMessage() { return 0; } }
+class DownloadService { static volatile boolean running; static boolean running() { return running; } }
 class Setup { static boolean needed(Context c) { return false; } }
 class Gpu {
     enum Probe {
@@ -229,13 +236,21 @@ class WatchActivity {
 class MainActivity {
     static void onStart() { __OPENED__ }
 }
-class SettingsActivity {
-    /** OK to safe mode, on the main thread. Returns what its own thread then does. */
-    static Test.Start safe() {
-        final Context app = Test.app;
-        __ASKED__
-        return () -> __SAFE__;
+class SettingsActivity extends Context {
+    static Runnable worker, posted;
+    static int reopened;
+    boolean startingSafe, deleting;
+    boolean isDestroyed() { return false; }
+    boolean isFinishing() { return false; }
+    void runOnUiThread(Runnable r) { posted = r; }
+    void reopenMainActivityAfterRestart() { reopened++; Test.open(); }
+    /** Its thread, which the test runs when its turn comes. */
+    static class Thread {
+        Thread(Runnable r, String name) { worker = r; }
+        void start() {}
     }
+    /** OK to safe mode, on the main thread. */
+    void ok() { __OK__ }
 }
 
 class BackgroundService extends Context {
@@ -252,7 +267,7 @@ class BackgroundService extends Context {
 }
 
 class Kernel {
-    enum State { NO_FIRMWARE, RUNNING, FAILED }
+    enum State { NO_FIRMWARE, RUNNING, FAILED, SWIPED_AWAY }
     enum End { HALT, RESTART, UNKNOWN }
     interface EndListener { void onEnd(boolean restart); }
     static final String TAG = "test";
@@ -263,7 +278,7 @@ class Kernel {
     static Object stats;
     static Process process;
     static String activeMacPanelSpec;
-    static volatile boolean iOS;  // it runs
+    static volatile boolean iOS, safeMode;  // it runs, and how
 
     static boolean hasFirmware(Context c) { return true; }
     static File home(Context c) { return new File("."); }
@@ -286,6 +301,7 @@ class Kernel {
         stats = new Object();
         Test.at("preparation");
         iOS = true;
+        safeMode = safe;
         return State.RUNNING;
     }
     __KERNEL__
@@ -346,29 +362,151 @@ class Test {
         start.run();
         check(step == null, "never came to: " + when);
         onMain(Test::deliver);
-        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().equals("removed-panel")) t.join(10000);
+        removed();
         return Kernel.iOS;
     }
 
-    static Start safe() {
-        Start[] go = {null};
-        onMain(() -> go[0] = SettingsActivity.safe());
-        return go[0];
+    /** The thread of a swipe is done. */
+    static void removed() {
+        for (Thread t : Thread.getAllStackTraces().keySet()) if (t.getName().equals("removed-panel")) {
+            try { t.join(10000); } catch (InterruptedException e) { throw new AssertionError(e); }
+            check(!t.isAlive(), "a swipe's thread hangs");
+        }
     }
 
-    static void refused(Start start) {
-        try {
-            start.run();
-        } catch (IOException e) {
-            return;
+    /** A tap on OK. Returns what Settings' own thread then does. */
+    static Start safe() {
+        onMain(() -> new SettingsActivity().ok());
+        return SettingsActivity.worker::run;
+    }
+
+    /** Settings hears of its safe mode. A panel it opens boots, as MainActivity's thread does. */
+    static void callback() {
+        int before = SettingsActivity.reopened;
+        onMain(SettingsActivity.posted);
+        if (SettingsActivity.reopened > before) Kernel.boot(app);
+    }
+
+    static void refused(Start start) throws IOException {
+        start.run();
+        callback();
+        check(android.widget.Toast.shown == 1, "Settings does not say that safe mode was refused");
+    }
+
+    static String now() {
+        return (!Kernel.iOS ? "off" : Kernel.safeMode ? "safe" : "normal") + (SettingsActivity.reopened > 0 ? ", reopened" : "")
+                + (android.widget.Toast.shown > 0 ? ", failed" : "");
+    }
+
+    static final StringBuilder orders = new StringBuilder();
+
+    static void order(String what, String expected) {
+        if (!now().equals(expected)) orders.append("\n").append(what).append(": ").append(now()).append(", not ").append(expected);
+    }
+
+    /** Every order of swipe, request, lock and callback. A swipe's thread and Settings' both want Kernel.class. */
+    static void orders() throws Exception {
+        Prefs.stopOnRemove = true;
+        fresh(true);
+        Start go = safe();
+        onMain(Test::swipe); removed(); go.run(); callback();
+        order("safe mode, the swipe's thread first", "off");
+
+        fresh(true);
+        go = safe();
+        synchronized (Kernel.class) { onMain(Test::swipe); go.run(); onMain(Test::deliver); }
+        removed(); callback();
+        order("safe mode, Settings' thread first", "off");
+
+        fresh(true);
+        go = safe();
+        synchronized (Kernel.class) { onMain(Test::swipe); go.run(); onMain(Test::deliver); callback(); }
+        removed();
+        order("safe mode, Settings hears of it before the swipe's thread is done", "off");
+
+        fresh(true);
+        safe().run(); onMain(Test::deliver); onMain(Test::swipe); removed(); callback();
+        order("safe mode runs, swiped away before Settings hears of it", "off");
+
+        fresh(true);
+        safe().run(); onMain(Test::deliver); callback(); onMain(Test::swipe); removed();
+        order("safe mode, its new panel swiped away", "off, reopened");
+
+        fresh(true);
+        onMain(Test::swipe); removed(); safe().run(); callback();
+        order("a swipe, then safe mode", "safe, reopened");
+
+        fresh(true);
+        go = safe();
+        synchronized (Kernel.class) { onMain(Test::swipe); BackgroundService.stop(); Kernel.iOS = false; }
+        removed(); go.run(); callback();
+        order("safe mode waits for a boot that fails, and is swiped away", "off");
+
+        // The panel is opened again: safe mode goes on, and the panel shows it.
+        for (boolean first : new boolean[] {true, false}) {
+            fresh(true);
+            go = safe();
+            if (first) { onMain(Test::swipe); removed(); onMain(Test::open); }
+            else synchronized (Kernel.class) { onMain(Test::swipe); onMain(Test::open); }
+            removed(); go.run(); callback();
+            order("safe mode, swiped away and opened again" + (first ? " after iOS ended" : ""), "safe, reopened");
         }
-        throw new AssertionError("safe mode started without a GPU");
+
+        // The swipe ends nothing: safe mode goes on, in the background as the panel was swiped away.
+        Runnable[] busy = {() -> DownloadService.running = true, () -> Installer.busy = true,
+                () -> InstallJobs.busy = true, () -> Prefs.stopOnRemove = false};
+        for (int i = 0; i < busy.length; i++) {
+            fresh(true);
+            go = safe();
+            synchronized (Kernel.class) { onMain(Test::swipe); busy[i].run(); }
+            removed(); idle(); go.run(); callback();
+            order("safe mode, a swipe that ends nothing (" + i + ")", "safe");
+        }
+        Prefs.stopOnRemove = false;
+        fresh(true);
+        go = safe();
+        onMain(Test::swipe); removed(); go.run(); callback();
+        order("safe mode, swiped away with the setting off", "safe, reopened");
+
+        // Only safe mode is held back. Any other boot starts iOS, whatever was swiped away before.
+        Prefs.stopOnRemove = true;
+        for (int i = 0; i < 5; i++) {
+            fresh(true);
+            onMain(Test::swipe); removed();
+            order("swiped away, time " + i, "off");
+            onMain(Test::open); Kernel.boot(app);
+            order("opened again, time " + i, "normal");
+        }
+        fresh(true);
+        go = safe();
+        onMain(Test::swipe); removed(); go.run(); callback(); onMain(Test::open); Kernel.boot(app);
+        order("the panel opened after a safe mode that was held back", "normal");
+        fresh(true);
+        onMain(Test::swipe); removed(); Kernel.boot(app);
+        order("the panel, swiped away before its boot has the lock", "normal");
+        fresh(true);
+        onMain(Test::swipe); removed(); Kernel.restartPhone(app);
+        order("a restart from the menu, swiped away before it has the lock", "normal");
+        // The panel of an iOS from an earlier app process no longer answers as it restarts itself.
+        fresh(true);
+        synchronized (Kernel.class) { Kernel.iOS = false; }
+        onMain(Test::swipe); removed(); Kernel.restartsItself(app);
+        order("iOS restarts itself, swiped away before Kernel sees it", "normal");
+        check(BackgroundService.wanted, "iOS restarted without its service");
+        check(orders.length() == 0, orders.toString());
+    }
+
+    static void idle() {
+        DownloadService.running = Installer.busy = InstallJobs.busy = false;
+        Prefs.stopOnRemove = true;
     }
 
     /** iOS is off, or runs with its service, and the panel is on the screen. */
     static void fresh(boolean running) {
         BackgroundService.stop();
         Kernel.iOS = running;
+        Kernel.safeMode = false;
+        SettingsActivity.reopened = android.widget.Toast.shown = 0;
         Kernel.stats = null;
         Gpu.result = Gpu.Probe.WORKS;
         ActivityManager.tasks.clear();
@@ -425,6 +563,7 @@ class Test {
         Gpu.result = Gpu.Probe.REFUSED;
         check(!after(() -> { synchronized (Kernel.class) { at("before"); refused(safe); } }, "before", Test::swipe),
                 "a refused safe mode made an earlier swipe void");
+        orders();
         System.out.println("swiped away OK");
     }
 }
@@ -453,7 +592,8 @@ class KeepRunningTest(unittest.TestCase):
         Android tells nobody of a swipe while no service runs. A restart from the menu and safe mode have
         such a moment, from the end of the old iOS to the new boot: it is not covered."""
         service = blocks("BackgroundService.java", "static void start(Context c)", "static void stop()",
-                         "public int onStartCommand(", "public void onTaskRemoved(", "static void opened(", "static int ask()")
+                         "public int onStartCommand(", "public void onTaskRemoved(", "static void opened(", "static int ask()",
+                         "static boolean swipedSince(", "static boolean swipedAway(")
         kernel = blocks("Kernel.java", "static synchronized State boot(Context c)",
                         "private static State keptRunning(", "private static State startOrReconnect(",
                         "static synchronized State safeBoot(", "static int generation()", "static synchronized void switchTo(",
@@ -461,21 +601,18 @@ class KeepRunningTest(unittest.TestCase):
                         "static synchronized void restartPhone(", "private static synchronized boolean guestEnded(",
                         "static synchronized void shutdown(", "static synchronized void restart(")
 
-        def counted(code):
-            return "\n".join(line for line in code.splitlines() if "BackgroundService." in line and "opened(" in line
-                             or "BackgroundService.ask()" in line)
-
-        shown = counted(blocks("MainActivity.java", "protected void onStart()"))
+        shown = "\n".join(line for line in blocks("MainActivity.java", "protected void onStart()").splitlines()
+                          if "BackgroundService.opened(" in line)
         safe_start = blocks("SettingsActivity.java", "private void safeStart()")
-        asked = counted(safe_start[:safe_start.index("new Thread(")])  # still on the main thread
-        counters = "\n".join(re.findall(r"^    private (static (?:final )?\w+ (?:openings|current)\b.*;)$",
+        ok = block(safe_start, "setPositiveButton(")
+        counters = "\n".join(re.findall(r"^    private (static (?:final )?\w+ (?:openings|current|swiped|ended)\b[^;]*;)",
                                          (PANEL / "BackgroundService.java").read_text(encoding="utf-8"), re.M))
-        safe = re.search(r"Kernel\.safeBoot\([^()]*\)", safe_start).group()
+        ok = ok[ok.index("{") + 1:-1].replace("android.content.Context", "Context")
         with tempfile.TemporaryDirectory() as d:
             files = dict(ANDROID)
             files["Test.java"] = (SWIPED.replace("__SERVICE__", service).replace("__KERNEL__", kernel)
-                                  .replace("__OPENED__", shown).replace("__ASKED__", asked)
-                                  .replace("__SAFE__", safe).replace("__COUNTERS__", counters))
+                                  .replace("__OPENED__", shown).replace("__OK__", ok)
+                                  .replace("__COUNTERS__", counters))
             for name, text in files.items():
                 path = Path(d) / name
                 path.parent.mkdir(parents=True, exist_ok=True)
