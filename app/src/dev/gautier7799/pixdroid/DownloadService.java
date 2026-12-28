@@ -30,7 +30,7 @@ import java.io.IOException;
  */
 public final class DownloadService extends Service {
     static final String START = "dev.gautier7799.pixdroid.download.START", PAUSE = "dev.gautier7799.pixdroid.download.PAUSE";
-    private static final String CLEAN = "dev.gautier7799.pixdroid.download.CLEAN";
+    private static final String CLEAN = "dev.gautier7799.pixdroid.download.CLEAN", ANY_NETWORK = "anyNetwork";
     private static final String CHANNEL = "download";
     private static final int NOTIFICATION = 1;
 
@@ -53,8 +53,9 @@ public final class DownloadService extends Service {
     private PowerManager.WakeLock wake;
     private WifiManager.WifiLock wifi;
 
-    static void start(Context c) {
-        c.startService(new Intent(c, DownloadService.class).setAction(START));
+    /** @param anyNetwork the user was told that the network is metered, and goes on (FirmwareDownload) */
+    static void start(Context c, boolean anyNetwork) {
+        c.startService(new Intent(c, DownloadService.class).setAction(START).putExtra(ANY_NETWORK, anyNetwork));
     }
 
     static void pause(Context c) {
@@ -105,7 +106,8 @@ public final class DownloadService extends Service {
             Log.w("Pixdroid", "firmware download: not let into the foreground", e);
         }
         if (running != null) return START_NOT_STICKY;
-        final FirmwareDownload d = new FirmwareDownload(this);
+        final FirmwareDownload d = new FirmwareDownload(this,
+                intent != null && intent.getBooleanExtra(ANY_NETWORK, false));
         running = d;
         cancelled = false;
         wake = getSystemService(PowerManager.class).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Pixdroid:download");
@@ -205,7 +207,8 @@ public final class DownloadService extends Service {
             text = Device.current(this).words(getString(R.string.local_install)).toString();
         } else {
             permille = (int) (s.done * 1000 / FirmwareDownload.total(this));
-            text = getString(R.string.firmware_progress, Setup.bytes(s.done), Setup.bytes(FirmwareDownload.total(this)));
+            if (s.phase == FirmwareDownload.Phase.WAITING && s.metered) text = Setup.waitingForWifi(this);
+            else text = getString(R.string.firmware_progress, Setup.bytes(s.done), Setup.bytes(FirmwareDownload.total(this)));
             if (s.phase == FirmwareDownload.Phase.DOWNLOADING && s.speed > 0)
                 text += " · " + getString(R.string.firmware_speed, Setup.bytes((long) s.speed),
                         Setup.duration(this, (long) ((FirmwareDownload.total(this) - s.done) / s.speed)));
