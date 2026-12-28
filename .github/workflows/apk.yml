@@ -79,6 +79,9 @@ jobs:
     outputs:
       key: ${{ steps.key.outputs.key }}
       hit: ${{ steps.verify.outputs.hit }}
+      # The commit whose parts are this tree's, or empty when none is: the SHA every Mac job, the
+      # Codemagic app and a release are named by (see the step below).
+      parts_sha: ${{ steps.parts_sha.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
       # git's own list of those files (path, mode, content), so that a renamed source is another
@@ -98,6 +101,37 @@ jobs:
             scripts/build-gpu.sh gpu/env.sh gpu/sources.lock gpu/patches/reims-vgpu gpu/bundle)
           [ -n "$INPUTS" ]
           echo "key=ios-xcode-${XCODE_VERSION}-$(printf '%s\n' "$INPUTS" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      # On a pull_request event GitHub checks out a synthetic merge commit and calls it GITHUB_SHA,
+      # but nothing outside this run builds that commit: a Mac of the pool builds the checked-out
+      # tree, Codemagic's app builds the branch's head, and a release is tagged with the commit it
+      # was packed from. Asking a release or Codemagic for GITHUB_SHA therefore never matched on a
+      # pull request (2026-12-28, run 52254547883: `build` waited for ios-parts-d762cdc…, a tag
+      # Codemagic would have written as ios-parts-f29193e…). The head's parts are this tree's when
+      # the files they are built from are the same, which is what scripts/ios-parts-sources.sh
+      # answers over path, mode and content; when they differ no head commit is named and nothing
+      # of another tree's is taken.
+      - name: The commit whose parts are this tree's
+        id: parts_sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          ours=$(scripts/ios-parts-sources.sh "$GITHUB_SHA")
+          if [ "$HEAD_SHA" = "$GITHUB_SHA" ]; then
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git fetch --depth=1 -q origin "$HEAD_SHA"; then
+            echo "sha=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          theirs=$(scripts/ios-parts-sources.sh "$HEAD_SHA")
+          if [ "$ours" != "$theirs" ]; then
+            echo "$HEAD_SHA's parts sources are not this tree's ($theirs, not $ours): no parts are taken from it"
+            echo "sha=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "$HEAD_SHA's parts sources are this tree's ($ours)"
       - uses: actions/cache/restore@v6
         id: kept
         with:
@@ -157,11 +191,17 @@ jobs:
         if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && steps.samesources.outputs.hit != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          PARTS_SHA: ${{ steps.parts_sha.outputs.sha }}
         run: |
           # One look: the Mac jobs start the moment this job ends, and a wait here would hold
           # them behind it. The waiting happens in `build`, where nothing else is left to start.
           rm -rf build/ios && mkdir -p build/ios
-          if ! gh release download "ios-parts-${GITHUB_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
+          if [ -z "$PARTS_SHA" ]; then
+            echo "no commit carries this tree's parts sources: no release is asked"
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! gh release download "ios-parts-${PARTS_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -178,8 +218,8 @@ jobs:
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if [ -f build/ios/ios.tar.commit ] && [ "$(cat build/ios/ios.tar.commit)" != "$GITHUB_SHA" ]; then
-            echo "::error::the release's archive was packed from $(cat build/ios/ios.tar.commit), not $GITHUB_SHA"
+          if [ -f build/ios/ios.tar.commit ] && [ "$(cat build/ios/ios.tar.commit)" != "$PARTS_SHA" ]; then
+            echo "::error::the release's archive was packed from $(cat build/ios/ios.tar.commit), not $PARTS_SHA"
             rm -rf build/ios
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -188,7 +228,7 @@ jobs:
             tar -tf build/ios/ios.tar | grep -q "^$part/" || { echo "::error::the release's archive carries no $part"; rm -rf build/ios; echo "hit=false" >> "$GITHUB_OUTPUT"; exit 0; }
           done
           echo "hit=true" >> "$GITHUB_OUTPUT"
-          echo "the parts of $GITHUB_SHA are that release's"
+          echo "the parts of $PARTS_SHA are that release's, and its sources are this tree's"
 
       # The Mac's parts from Codemagic, when GitHub's image had no runner to give: the same
       # scripts, packed the same way (codemagic.yaml), and scripts/fetch-codemagic-ios.py takes an
@@ -201,13 +241,24 @@ jobs:
         env:
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           CODEMAGIC_APP_ID: ${{ vars.CODEMAGIC_APP_ID }}
+          PARTS_SHA: ${{ steps.parts_sha.outputs.sha }}
         run: |
+          if [ -z "$PARTS_SHA" ]; then
+            echo "no commit carries this tree's parts sources: Codemagic is not asked for another's"
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
           if [ -z "$CODEMAGIC_API_TOKEN" ]; then
             echo "no CODEMAGIC_API_TOKEN: Codemagic is not asked"
             echo "hit=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          if python3 scripts/fetch-codemagic-ios.py --commit "$GITHUB_SHA" --out build/ios; then
+          if [ -z "$CODEMAGIC_APP_ID" ]; then
+            echo "no CODEMAGIC_APP_ID: Codemagic knows no app to ask (repository variable)"
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if python3 scripts/fetch-codemagic-ios.py --commit "$PARTS_SHA" --out build/ios; then
             echo "hit=true" >> "$GITHUB_OUTPUT"
           else
             echo "hit=false" >> "$GITHUB_OUTPUT"
@@ -476,30 +527,37 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
           CODEMAGIC_APP_ID: ${{ vars.CODEMAGIC_APP_ID }}
+          # ios-kept named the commit whose parts are this tree's; empty when none is, and then
+          # neither a release nor Codemagic can be this tree's parts.
+          PARTS_SHA: ${{ needs.ios-kept.outputs.parts_sha }}
         run: |
           if [ -f build/ios/ios.tar ]; then echo "the parts are here"; exit 0; fi
+          if [ -z "$PARTS_SHA" ]; then
+            echo "::error::no commit carries this tree's parts sources: only a Mac that builds this tree can make them"
+            exit 1
+          fi
           for try in $(seq 1 23); do
             rm -rf build/ios && mkdir -p build/ios
-            if gh release download "ios-parts-${GITHUB_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
+            if gh release download "ios-parts-${PARTS_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
               if (cd build/ios && sha256sum -c ios.tar.sha256) \
-                 && [ "$(cat build/ios/ios.tar.commit)" = "$GITHUB_SHA" ]; then
-                echo "the parts are the release of $GITHUB_SHA, and its archive is whole"
+                 && [ "$(cat build/ios/ios.tar.commit)" = "$PARTS_SHA" ]; then
+                echo "the parts are the release of $PARTS_SHA, and its archive is whole"
                 cat build/ios/ios.tar.env
                 exit 0
               fi
-              echo "::error::the release of $GITHUB_SHA is not this commit's archive, or is not whole"
+              echo "::error::the release of $PARTS_SHA is not this commit's archive, or is not whole"
               exit 1
             fi
             if [ -n "$CODEMAGIC_API_TOKEN" ]; then
-              if python3 scripts/fetch-codemagic-ios.py --commit "$GITHUB_SHA" --out build/ios; then
-                echo "the parts are the Codemagic build of $GITHUB_SHA"
+              if python3 scripts/fetch-codemagic-ios.py --commit "$PARTS_SHA" --out build/ios; then
+                echo "the parts are the Codemagic build of $PARTS_SHA"
                 exit 0
               fi
             fi
-            echo "no parts for $GITHUB_SHA yet (try $try of 23)"
+            echo "no parts for $PARTS_SHA yet (try $try of 23)"
             sleep 120
           done
-          echo "::error::no Mac answered for $GITHUB_SHA and Codemagic has no finished build of it: no APK is built from parts of another commit"
+          echo "::error::no Mac answered for $PARTS_SHA and Codemagic has no finished build of it: no APK is built from parts of another commit"
           exit 1
 
       - name: Camera provider, mirroring encoder, speaker driver, IPA installer, DNS bridge and Metal bundles (from ios)
