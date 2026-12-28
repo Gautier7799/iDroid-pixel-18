@@ -32,9 +32,11 @@ class Pipeline(unittest.TestCase):
         self.assertNotIn("newest run that made them", APK)
 
     def test_the_release_is_named_after_the_commit(self):
-        self.assertIn('gh release download "ios-parts-${GITHUB_SHA}"', APK)
+        # The commit whose parts this tree's sources are: on a pull request GitHub checks out a
+        # synthetic merge commit, and no Mac or Codemagic build is named after that one.
+        self.assertIn('gh release download "ios-parts-${PARTS_SHA}"', APK)
         self.assertIn("ios.tar.commit", APK)
-        self.assertIn('!= "$GITHUB_SHA"', APK)
+        self.assertIn('!= "$PARTS_SHA"', APK)
 
     def test_an_archive_is_checked_before_it_is_used(self):
         self.assertIn("sha256sum -c ios.tar.sha256", APK)
@@ -96,7 +98,8 @@ class Pipeline(unittest.TestCase):
         build = APK[APK.index("  build:"):]
         self.assertIn("for try in $(seq 1 23); do", build)
         self.assertIn("sleep 120", build)
-        self.assertIn('= "$GITHUB_SHA"', build)
+        self.assertIn('= "$PARTS_SHA"', build)
+        self.assertIn("PARTS_SHA: ${{ needs.ios-kept.outputs.parts_sha }}", build)
         self.assertIn("no APK is built from parts of another commit", build)
 
     def test_codemagic_packs_the_commit_beside_the_archive(self):
