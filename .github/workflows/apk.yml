@@ -248,7 +248,7 @@ jobs:
   ios:
     needs: ios-kept
     if: needs.ios-kept.outputs.hit != 'true'
-    runs-on: xcode-27
+    runs-on: ${{ vars.MACOS_LABEL || 'xcode-27' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -285,7 +285,7 @@ jobs:
       always() && needs.ios-kept.outputs.hit != 'true'
       && needs.ios.result != 'success' && needs.ios.result != 'skipped'
       && needs.ios-macos.result != 'success'
-    runs-on: xcode-27
+    runs-on: ${{ vars.MACOS_LABEL || 'xcode-27' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -301,14 +301,42 @@ jobs:
     # and assigned nothing to three ios attempts on 23 and 24 December, while macos-26 answered
     # this repo's ios job the same day (run 51145227978, runner "GitHub Actions 1000004633").
     # Both are real: neither is a name guessed at.
-    runs-on: macos-26
+    runs-on: ${{ vars.MACOS_LABEL || 'macos-26' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-parts
+
+  # Two more windows after ios-retry-2, because the pool frees by the hour and not by the try: on
+  # 2026-12-28 four attempts were dropped at fifteen minutes each (run 52254547883, empty
+  # runner_name on all four) while macos-26 had answered the same job at 12:47 the day before
+  # (run 52110819987, runner "GitHub Actions 1000006166"). Each attempt is another fifteen minutes
+  # at a queue, and the parts of the one that answers land in the cache and the run's artifact
+  # that `build` takes, so the later attempts cost nothing once one has built.
+  ios-retry-3:
+    needs: [ios-kept, ios-retry-2]
+    if: >-
+      always() && needs.ios-kept.outputs.hit != 'true'
+      && needs.ios-retry-2.result != 'success' && needs.ios-retry-2.result != 'skipped'
+    runs-on: ${{ vars.MACOS_LABEL || 'macos-26' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-parts
+
+  ios-retry-4:
+    needs: [ios-kept, ios-retry-3]
+    if: >-
+      always() && needs.ios-kept.outputs.hit != 'true'
+      && needs.ios-retry-3.result != 'success' && needs.ios-retry-3.result != 'skipped'
+    runs-on: ${{ vars.MACOS_LABEL || 'xcode-27' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/ios-parts
 
   build:
-    needs: [ios-kept, ios, ios-macos, ios-retry, ios-retry-2]
+    needs: [ios-kept, ios, ios-macos, ios-retry, ios-retry-2, ios-retry-3, ios-retry-4]
     # ios skipped is the kept parts found; without this a skipped need skips this. A Mac the
     # queue drops is cancelled, not failed, and GitHub answers cancelled() true for the jobs
     # that follow one, so this is always() and asks the results it needs itself: the kept parts
