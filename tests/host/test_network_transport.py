@@ -83,7 +83,7 @@ STUBS.update({
             return Integer.parseInt(name);
         }
     """,
-    "dev.gautier7799.pixdroid.WifiLink": "static void refresh() {}",
+    "dev.gautier7799.pixdroid.WifiLink": "static int updates; static void refresh() { ++updates; }",
 })
 STUBS["android.net.LinkProperties"] = STUBS["android.net.LinkProperties"].replace(
     "public java.util.List<LinkAddress> getLinkAddresses() { return java.util.Collections.emptyList(); }",
@@ -119,6 +119,22 @@ public class TransportReplay {
         p.address.address=InetAddress.getByName(ip);
         p.setDnsServers(Collections.singletonList(InetAddress.getByName(dns))); return p;
     }
+    // The one published record and the DNS list, as the kernel reads them.
+    static void expectLink(int flags,String ip,String dns) throws Exception {
+        byte[] bytes=Files.readAllBytes(home.resolve("network-v4"));
+        if (bytes.length!=16) throw new AssertionError("record count "+(bytes.length/16));
+        ByteBuffer b=ByteBuffer.wrap(bytes);
+        if (b.getInt(12)!=flags) throw new AssertionError("flags "+Integer.toHexString(b.getInt(12)));
+        String got=java.util.Arrays.toString(java.util.Arrays.copyOfRange(bytes,0,4));
+        if (!got.equals(java.util.Arrays.toString(InetAddress.getByName(ip).getAddress())))
+            throw new AssertionError("address "+got);
+        if (!new String(Files.readAllBytes(home.resolve("network-dns")),"UTF-8").equals(dns+"\n"))
+            throw new AssertionError("dns");
+    }
+    static void expectNoLink() throws Exception {
+        Path p=home.resolve("network-v4");
+        if (Files.exists(p) && Files.size(p)!=0) throw new AssertionError("expected no IPv4 records");
+    }
     public static void main(String[] args) throws Exception {
         home=Paths.get(args[0]); Context c=new Context(); ConnectivityManager cm=c.cm;
         Network a=new Network(); cm.active=a;
@@ -128,6 +144,25 @@ public class TransportReplay {
         NetworkCapabilities cell=new NetworkCapabilities(1); cell.metered=true; cm.caps.put(a,cell);
         cm.caps.put(a,wifi); // Deliberately stale synchronous service reply.
         cm.primary.onCapabilitiesChanged(a,cell); expect(0x076d);
+        // A repeated callback can arrive when a new staging file cannot be written.
+        Path staging = Files.createDirectory(home.resolve("network-v4.tmp"));
+        Path blocker = Files.createFile(staging.resolve("blocker"));
+        int updates = WifiLink.updates;
+        cm.primary.onCapabilitiesChanged(a,cell);
+        expectLink(0x076d, "192.0.2.1", "192.0.2.53");
+        if (WifiLink.updates == updates) throw new AssertionError("skipped Wi-Fi refresh");
+        LinkProperties p2=link("7","192.0.2.1","192.0.2.54"); cm.links.put(a,p2);
+        cm.primary.onLinkPropertiesChanged(a,p2);
+        expectLink(0x076d, "192.0.2.1", "192.0.2.54");
+        // A genuinely changed route must still withdraw both stale files on failure.
+        LinkProperties p3=link("7","192.0.2.2","192.0.2.55"); cm.links.put(a,p3);
+        cm.primary.onLinkPropertiesChanged(a,p3);
+        if (Files.exists(home.resolve("network-v4")) || Files.size(home.resolve("network-dns")) != 0)
+            throw new AssertionError("kept stale routes or DNS");
+        Files.delete(blocker);
+        Files.delete(staging);
+        cm.links.put(a,p); cm.primary.onLinkPropertiesChanged(a,p);
+        expectLink(0x076d, "192.0.2.1", "192.0.2.53");
         cell.temporary=true; cm.primary.onCapabilitiesChanged(a,cell); expect(0x072d);
         cm.caps.put(a,wifi); wifi.metered=true; cm.primary.onCapabilitiesChanged(a,wifi); expect(0x0767);
         wifi.metered=false; cm.primary.onCapabilitiesChanged(a,wifi); expect(0x0727);
@@ -171,6 +206,23 @@ public class TransportReplay {
         cm.active=a; cm.caps.put(a,wifi); queries=cm.capabilityQueries;
         cm.primary.onAvailable(a); expect(0x0727);
         if (cm.capabilityQueries!=queries+1) throw new AssertionError("reselection kept stale cache");
+        // An IPv6-only default can gain a stacked CLAT route with both files still empty.
+        // Keep a hard link to the old inode to observe the rename that wakes ikernel.
+        Network v6=new Network(); LinkProperties clat=link("9","2001:db8::1","2001:db8::53");
+        clat.setUsePrivateDns(true);
+        cm.links.put(v6,clat); cm.caps.put(v6,cell); cm.active=v6;
+        cm.primary.onAvailable(v6); expectNoLink();
+        Path route=home.resolve("network-v4");
+        Path old=Files.createLink(home.resolve("offline"),route);
+        cm.primary.onLinkPropertiesChanged(v6,clat); expectNoLink();
+        if (Files.isSameFile(old,route)) throw new AssertionError("no route wakeup for CLAT");
+        // A callback that cannot stage a write keeps the empty publication it already made.
+        Path staging2=Files.createDirectory(home.resolve("network-v4.tmp"));
+        Path blocker2=Files.createFile(staging2.resolve("blocker"));
+        cm.primary.onLinkPropertiesChanged(v6,clat); expectNoLink();
+        if (!Files.exists(route)) throw new AssertionError("lost the empty publication of a CLAT route");
+        Files.delete(blocker2);
+        Files.delete(staging2);
         System.out.println("transport replay: "+count+" file-backed cases ok");
     }
 }
