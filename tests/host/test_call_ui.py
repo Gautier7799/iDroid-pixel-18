@@ -80,6 +80,8 @@ class CallUi(unittest.TestCase):
         self.assertIn("static String dialler(Context c, String digits)", control)
         self.assertIn("Intent.ACTION_CALL", control)
         self.assertIn("Intent.ACTION_DIAL", control)
+        self.assertIn("return REFUSED_DIALER_ONLY;", control)
+        self.assertIn("case REFUSED_DIALER_ONLY:", control)
 
     def test_a_digit_of_an_arabic_keypad_is_a_digit(self):
         control = (APP / "CallControl.java").read_text()

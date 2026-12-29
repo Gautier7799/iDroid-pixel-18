@@ -58,7 +58,7 @@ public final class CallControlTest {
             throw new AssertionError("no account should be its own refusal: " + noAccount);
         }
         answer(true, false, true, true);      // a ringing call, nothing up, permitted
-        answer(true, true, true, false);      // a second call must not be answered over the first
+        answer(true, true, true, true);       // Telecom considers a ringing call in-call
         answer(false, false, true, false);    // nothing is ringing
         answer(true, false, false, false);    // without the permission Telecom would refuse anyway
         hangUp(true, true, true);
