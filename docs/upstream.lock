@@ -14,52 +14,18 @@
       "what": "app: do not download the firmware over mobile data unasked",
       "where": "FirmwareDownload.java, DownloadService.java, Setup.java, SetupActivity.java, 23 strings.xml, tests/host/test_firmware_metered.py",
       "date": "2026-12-28"
+    },
+    {
+      "pr": 5417,
+      "where": "app/src/dev/gautier7799/pixdroid/{Kernel,BackgroundService,MainActivity,SettingsActivity}.java, tests/host/test_keep_running_contract.py",
+      "date": "2026-12-29",
+      "note": "started before the boot, kept on a restart, the swipe counted by opening; upstream's javac harness could not come across as it was"
     }
   ],
   "written_off": [
     {
-      "pr": 5609,
-      "why": "the fork has no PhoneDisplay.cameraHole()/Device.cameraHole(); a Pixel 8 hole punch is not a rectangle, so the change is a no-op on this device",
-      "date": "2026-12-28"
-    },
-    {
-      "pr": 5610,
-      "why": "needs upstream's camera refactor (CameraMetering, FpsRequest, applyMetering, maxGuestZoom) that this tree's 789-line CameraLink predates",
-      "date": "2026-12-28"
-    },
-    {
-      "pr": 4820,
-      "why": "kernel/iosurface.cpp is 314 lines behind upstream; no NDK in the porting environment to compile or test a kernel port",
-      "date": "2026-12-28"
-    },
-    {
-      "pr": 4870,
-      "why": "kernel/memobj.cpp is 214 lines behind upstream; unverifiable without the Android NDK",
-      "date": "2026-12-28"
-    },
-    {
-      "pr": 4655,
-      "why": "kernel signals/proc/entry.S are hundreds of lines behind upstream; unverifiable without the Android NDK",
-      "date": "2026-12-28"
-    },
-    {
-      "pr": 5223,
-      "why": "visionOS guest (VisionPointer, VisionKeyboard, vision-tiles, Device.VISION): a device this fork does not port",
-      "date": "2026-12-28"
-    },
-    {
-      "pr": 5539,
-      "why": "bootstrap's default password warning needs BootstrapAccounts/BootstrapPassword/Sha512Crypt, which this tree's Sileo bootstrap does not have",
-      "date": "2026-12-28"
-    },
-    {
-      "pr": 5615,
-      "why": "kernel: PSFA_FILEPORT_DUP2 for inetd sockets - kernel port needs the Android NDK or CI to compile and test",
-      "date": "2026-12-28"
-    },
-    {
-      "pr": 5689,
-      "why": "kernel/gpu: g_ordered_lock scope - same kernel/GPU build and test requirement",
+      "pr": 5732,
+      "why": "gpu: PanVK direct AHB ring - GPU patches build only in CI",
       "date": "2026-12-28"
     },
     {
@@ -68,13 +34,63 @@
       "date": "2026-12-28"
     },
     {
-      "pr": 5732,
-      "why": "gpu: PanVK direct AHB ring - GPU patches build only in CI",
+      "pr": 5689,
+      "why": "kernel/gpu: g_ordered_lock scope - same kernel/GPU build and test requirement",
       "date": "2026-12-28"
     },
     {
       "pr": 5674,
       "why": "gpu: reims-vgpu/metal2vulkan pin bump - this fork pins its own sources in gpu/sources.lock",
+      "date": "2026-12-28"
+    },
+    {
+      "pr": 5632,
+      "why": "gpu/patches: upstream's reims-vgpu copied.rs NEON block scan applies to upstream's sources - this tree's gpu/patches series is pinned to its own work/src checkout, and a Mali-G715 win can only be shown by a benchmark on the phone",
+      "date": "2026-12-29"
+    },
+    {
+      "pr": 5615,
+      "why": "kernel: PSFA_FILEPORT_DUP2 for inetd sockets - kernel port needs the Android NDK or CI to compile and test",
+      "date": "2026-12-28"
+    },
+    {
+      "pr": 5610,
+      "why": "needs upstream's camera refactor (CameraMetering, FpsRequest, applyMetering, maxGuestZoom) that this tree's 789-line CameraLink predates",
+      "date": "2026-12-28"
+    },
+    {
+      "pr": 5609,
+      "why": "the fork has no PhoneDisplay.cameraHole()/Device.cameraHole(); a Pixel 8 hole punch is not a rectangle, so the change is a no-op on this device",
+      "date": "2026-12-28"
+    },
+    {
+      "pr": 5542,
+      "why": "kernel/vm.cpp's swap and idle-exit code is not the file upstream patches (the fork's kernel went its own way); no NDK here to compile it, and a swap-pool change needs a low-memory phone to show it",
+      "date": "2026-12-29"
+    },
+    {
+      "pr": 5539,
+      "why": "bootstrap's default password warning needs BootstrapAccounts/BootstrapPassword/Sha512Crypt, which this tree's Sileo bootstrap does not have",
+      "date": "2026-12-28"
+    },
+    {
+      "pr": 5223,
+      "why": "visionOS guest (VisionPointer, VisionKeyboard, vision-tiles, Device.VISION): a device this fork does not port",
+      "date": "2026-12-28"
+    },
+    {
+      "pr": 4870,
+      "why": "kernel/memobj.cpp is 214 lines behind upstream; unverifiable without the Android NDK",
+      "date": "2026-12-28"
+    },
+    {
+      "pr": 4820,
+      "why": "kernel/iosurface.cpp is 314 lines behind upstream; no NDK in the porting environment to compile or test a kernel port",
+      "date": "2026-12-28"
+    },
+    {
+      "pr": 4655,
+      "why": "kernel signals/proc/entry.S are hundreds of lines behind upstream; unverifiable without the Android NDK",
       "date": "2026-12-28"
     }
   ]
