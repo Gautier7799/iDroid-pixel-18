@@ -222,6 +222,7 @@ public final class MainActivity extends Activity {
         }
         link = new PanelLink(panel, this);
         panel.setLink(link);
+        HostBridge.publish(panel, link);  // a host launcher may show this panel in its window
         if (device.ios()) LocationLink.ask(this);  // where it is, for iOS's Location Services (asked once)
         if (device.ios()) {
             homeReady = new HomeReady(this, panel, new GuestShare(this, device.home(this)), () -> {
@@ -1044,6 +1045,7 @@ public final class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        HostBridge.clear(panel);
         if (visible == self) visible = null;
         self.clear();
         if (Kernel.onEnd == end) Kernel.onEnd = null;

@@ -19,6 +19,9 @@ final class DisplayLink {
     // after the replacement has attached (for example after installing an update).
     private static volatile PanelView owner;
 
+    /** The picture lies on a surface another app owns: the panel's own layout cannot move it. */
+    private static boolean external;
+
     /** Whether this device has it. */
     static final boolean LOADED = load();
 
@@ -42,6 +45,7 @@ final class DisplayLink {
      * the owner either way; the layer's parent is the target's, so it lands on that display.
      */
     static synchronized void surface(PanelView view, SurfaceView target, Surface surface) {
+        if (external) return;  // the picture lies on another app's surface: leave it there
         if (!LOADED || (surface == null && owner != view)) return;
         owner = surface == null ? null : view;
         // The canvas buffer can still be cropped to the cover screen after unfolding.
@@ -54,7 +58,37 @@ final class DisplayLink {
     /** The panel's rectangle on that surface, its quarter-turn rotation from portrait, and whether it is on. */
     static synchronized void panel(PanelView view, int left, int top, int width, int height,
                                    int quarterTurns, boolean on) {
+        if (external) return;  // the host chose that surface's rectangle, not this view
         if (view == owner) setPanel(left, top, width, height, quarterTurns, on);
+    }
+
+    /**
+     * Puts the picture on a surface another app owns (a launcher hosting iOS in its own
+     * window). The panel view keeps drawing; only where the layer lies changes, so its own
+     * window shows nothing until {@link #detachExternal}.
+     */
+    static synchronized void attachExternal(Surface surface) {
+        if (!LOADED || surface == null || !surface.isValid()) return;
+        external = true;
+        setSurface(surface, null);
+    }
+
+    /** The picture's rectangle on that other app's surface, which that app's size decides. */
+    static synchronized void panelExternal(int left, int top, int width, int height,
+                                           int quarterTurns, boolean on) {
+        if (external) setPanel(left, top, width, height, quarterTurns, on);
+    }
+
+    /** Gives the layer back to the panel's own view's surface, or to none where it has none. */
+    static synchronized void detachExternal(Surface own) {
+        if (!external) return;
+        external = false;
+        setSurface(own != null && own.isValid() ? own : null, null);
+    }
+
+    /** Whether the picture lies on another app's surface. */
+    static synchronized boolean isExternal() {
+        return external;
     }
 
     /** How much the layer shows, from 0 (hidden: what is under it shows) to 1. */
