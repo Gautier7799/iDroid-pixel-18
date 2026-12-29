@@ -1820,7 +1820,7 @@ public final class SettingsActivity extends Activity {
             ui.switchRow(g, getString(R.string.settings_camera), getString(R.string.settings_camera_detail),
                     prefs.getBoolean(CameraLink.ENABLED, true),
                     (button, checked) -> prefs.edit().putBoolean(CameraLink.ENABLED, checked).apply());
-            ui.switchRow(guest, getString(R.string.settings_lock_screen), getString(R.string.settings_lock_screen_detail),
+            ui.switchRow(g, getString(R.string.settings_lock_screen), getString(R.string.settings_lock_screen_detail),
                     prefs.getBoolean(GuestLockScreen.ENABLED, true),
                     (button, checked) -> {
                         prefs.edit().putBoolean(GuestLockScreen.ENABLED, checked).apply();
