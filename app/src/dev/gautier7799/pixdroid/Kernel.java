@@ -101,14 +101,10 @@ final class Kernel {
         return state;
     }
 
+    /** The boot, after the wait for a companion watch this tree does not run: boot looks for a running system. */
     private static State startOrReconnect(Context c) {
-        if (WatchActivity.companion) {
-            return WatchActivity.locked(c, () -> {
-                if (!WatchActivity.available(c) || !panelAnswers(new File(c.getFilesDir(), "panel.sock")))
-                    return State.FAILED;
-                return boot(c, false);
-            });
-        }
+        return boot(c, false);
+    }
 
     /**
      * Whether no guest is running and the setup guide must run before starting one again
