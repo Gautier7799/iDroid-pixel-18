@@ -320,6 +320,10 @@ jobs:
 
       - name: APK
         id: apk
+        env:
+          PIXDROID_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PIXDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PIXDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           scripts/build-apk.sh | tee build/apk.log
           # Every part is in it: build-apk.sh only warns about a missing one.

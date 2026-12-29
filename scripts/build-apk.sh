@@ -186,10 +186,22 @@ fi
 mkdir -p "$O/assets" && cp LICENSE "$O/assets/LICENSE"
 (cd "$O" && zip -q base.apk assets/LICENSE)
 "$BT/zipalign" -f 4 "$O/base.apk" "$O/aligned.apk"
-# One signing key for every build, so a new build installs over the last one.
-KS=build/debug.keystore
-[ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass android -keypass android -alias debug -keyalg RSA \
-  -keysize 2048 -validity 10000 -dname "CN=iDroid debug" >/dev/null 2>&1
-"$APKSIGNER" sign --ks "$KS" --ks-pass pass:android --key-pass pass:android --out "$O/idroid.apk" "$O/aligned.apk"
+# One signing key for every build, so a new build installs over the last one. The keystore the
+# ANDROID_KEYSTORE secret brings may carry its own password and alias, so both are read from the
+# environment; the run-local key made here keeps the historical "android"/"debug" pair.
+KS=${PIXDROID_KEYSTORE:-build/debug.keystore}
+STORE_PASS=${PIXDROID_STORE_PASS:-android}
+KEY_PASS=${PIXDROID_KEY_PASS:-$STORE_PASS}
+ALIAS=${PIXDROID_KEY_ALIAS:-debug}
+[ -f "$KS" ] || keytool -genkeypair -keystore "$KS" -storepass "$STORE_PASS" -keypass "$KEY_PASS" -alias "$ALIAS" \
+  -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=iDroid debug" >/dev/null 2>&1
+# apksigner takes the only key when none is named, so an absent alias secret is not a failed build.
+if [ -n "${PIXDROID_KEY_ALIAS:-}" ]; then
+  "$APKSIGNER" sign --ks "$KS" --ks-key-alias "$ALIAS" --ks-pass "pass:$STORE_PASS" \
+    --key-pass "pass:$KEY_PASS" --out "$O/idroid.apk" "$O/aligned.apk"
+else
+  "$APKSIGNER" sign --ks "$KS" --ks-pass "pass:$STORE_PASS" \
+    --key-pass "pass:$KEY_PASS" --out "$O/idroid.apk" "$O/aligned.apk"
+fi
 ls -l "$O/idroid.apk"
 echo "build-apk.sh: version $VERSION_NAME ($VERSION_CODE)"
