@@ -1,0 +1,14 @@
+# iOS's side of the GPU path, by hand: the package's own workflow builds the bundle it packs
+# (apk-linux.yml calls build-gpu-bundle.yml), and this is here for a pool that is slow or for a
+# bundle to look at on its own. It makes the same artifact, named for the commit.
+name: Metal bundle (macOS)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bundle:
+    uses: ./.github/workflows/build-gpu-bundle.yml

@@ -2,7 +2,7 @@
 
 # Sourced by the scripts that set a device up. Where iOS lives on the device:
 #   IDROID_TARGET=shell (default)  /data/local/tmp/idroid, run by adb's shell user
-#   IDROID_TARGET=app              the app's data directory, run by the app (dev.idroid.panel)
+#   IDROID_TARGET=app              the app's data directory, run by the app (dev.gautier7799.pixdroid)
 #   IDROID_TARGET=local            no device: this machine, which has to be arm64 Linux (ikernel
 #                                  needs nothing of Android's but the kernel). The directory is
 #                                  IDROID_LOCAL_DIR (work/local by default), run by this user;
@@ -22,7 +22,7 @@
 # run from there as the app's user (run-as may execute the app's files, the app itself may
 # not), beside the package's.
 export ANDROID_SERIAL="${ANDROID_SERIAL:-emulator-5554}"
-PKG=dev.idroid.panel
+PKG=dev.gautier7799.pixdroid
 STAGE=/data/local/tmp/idroid
 case "${IDROID_TARGET:-shell}" in
   shell|app|local) ;;
@@ -94,3 +94,45 @@ if [ "${IDROID_TARGET:-shell}" = local ]; then
     dsh 'i=0; n=1; while [ $n -gt 0 ] && [ $i -lt 20 ]; do n=0; i=$((i+1)); for p in $(ps -o pid= -u $(id -u)); do for t in /proc/$p/task/*; do case "$(readlink $t/exe 2>/dev/null)" in "'"$IK"'"|"'"$IK"' (deleted)") kill -9 $p 2>/dev/null; n=$((n+1)); break;; esac; done; done; done' 2>/dev/null || true
   }
 fi
+
+# Scans ikernel CLI options up to the guest executable and sets:
+#   IDROID_ISLAND_FILL     "1" when the last --dynamic-island is "always", else ""
+#   IDROID_ISLAND_SCRATCH  "1" when --scratch is given (leave shared root plist alone)
+#   IDROID_ISLAND_SILEO    "1" when --sileo is given
+resolve_island_fill() {
+  IDROID_ISLAND_FILL=""
+  IDROID_ISLAND_SCRATCH=""
+  IDROID_ISLAND_SILEO=""
+  while [ $# -gt 0 ]; do
+    opt=$1
+    case "$opt" in
+      -*) shift ;;
+      *) break ;;
+    esac
+    case "$opt" in
+      --sileo)
+        IDROID_ISLAND_SILEO=1
+        ;;
+      --avc-decoder|--hevc-decoder|--vp9-decoder|--av1-decoder|--pacga-trap|--adaptive-phase|--no-frame-pace|--tweaks|--no-qos-nice)
+        ;;
+      --keyboard|--mouse|--gamepad)
+        i=0
+        while [ $i -lt 6 ] && [ $# -gt 0 ]; do shift; i=$((i + 1)); done
+        ;;
+      --dynamic-island)
+        [ $# -gt 0 ] || break
+        if [ "$1" = "always" ]; then IDROID_ISLAND_FILL=1; else IDROID_ISLAND_FILL=""; fi
+        shift
+        ;;
+      --scratch)
+        [ $# -gt 0 ] || break
+        IDROID_ISLAND_SCRATCH=1
+        shift
+        ;;
+      *)
+        [ $# -gt 0 ] || break
+        shift
+        ;;
+    esac
+  done
+}

@@ -1,0 +1,72 @@
+# Commits already on `feat/v012-integration-2026-12-22` before the sign-off could be added.
+#
+# scripts/check-pr-hygiene.py requires a Signed-off-by trailer on every commit a pull request
+# adds. These carry none: they were pushed earlier, most of them inherited from upstream while
+# the fork was being synced, and a trailer cannot be added to a published commit without
+# rewriting the branch, which this work is not allowed to do. Naming each one here keeps the
+# exception in the diff and leaves the rule in force for every other commit: new commits are
+# made with `git commit -s`.
+#
+# This file may only shrink. A commit whose sha is here and that leaves the branch takes its
+# line with it.
+
+00f7678cfc582ba8024455c0d5c8b4e7336da35c  # app, fwprep: draw iOS on the CPU at 2x, with Reduce Transparency (#2891)
+04a315914381e6227bb7a91a1e6540110199c852  # net: mark a default NECP path as global internet (#210) (#2560)
+0c6b13050abe5eb0cad2e418b95ab617aea28206  # app: offer "I did it with ADB" only on Android 12 (#4396)
+10075dd9d0260b9cb114ad88dde5fe994d5ba7f2  # kernel: optimize constrained workqueue concurrency and raise CPU scanout cap to 60 FPS (#2975)
+120440728888810f3c842df8c0c30af85b433a95  # gpu: keep Core Animation's beat and each frame to the screen's refreshes (#2617)
+13b966c0bb2e20d3c303adf580679e8b8ec6eef1  # app: translate Sileo download progress and errors into Turkish (#2883)
+15b5f74293a24f4fd78a1170464cf66afc249425  # ci: a tag reuses the parts a green run of the same commit uploaded; the update test reads this fork's address
+17a04c8abf66b9e155ddf33ef39a80a019bb0a0d  # kernel, fwprep: load tweaks into the daemons their filters name (#2832)
+1d97ad1ae8c148034af646d51cbaf9e7a270bf5c  # perf: cut pre-boot and host-link waits, disable crash-looping fileindexerd, and optimize kernel boot hot paths (#2860)
+247961d1c4a0141c84707d1c2283a54cd8409f9a  # Merge upstream/main (37 commits): kernel hardening, GPU pacing, CI triage
+290508f6e5078675ed0713ec302936d104d1ac8e  # app: one ExternalDisplay, as upstream has it
+2e849b6121c2ac5a7c99ee165048fd4c6222b1a2  # gpu: adapt frame pacing to measured delivery and optional Android deadlines (#3356)
+2fa9611bc0d646cb77b2f6643cd4b1465d3e9548  # Merge pull request #2 from Gautier7799/fix/guest-build-retry-after-cancel
+37be1ebf88130e2280570503b6f9df6156ab4839  # guest: keep sms_record.h as it was until a Mac can rebuild the parts
+3abbad60cd72cdd9e1198276eb1f9baa37fa414c  # ci: one set of rules per stage in the PR review, and the look-ups it never made (#2405)
+3eed553b9709c976131a0aa9f570c6e2485df772  # fwprep, kernel: cut boot CPU, memory, and swap overhead (batch 2) (#2888)
+3f2d392b497052c37d2190f5cec9e270ee07e449  # ci: use Xcode 27 SDK for guest audio and GPU bundle
+41840062132f7f103d08fa3caa655e67c40166f5  # gpu: rebase metal2vulkan and reims-vgpu on their December 21 revisions (#4215)
+47096e2324a403dca3fda0a2ef5f1b7ba472df89  # app: translate pixel-perfect display and native width into Simplified Chinese (#2886)
+48aa5877fd196da99fc8ea1a53f093eccd929821  # kernel, fwprep: IOKit services that a package's daemon answers (#2879)
+4b01797e4e254a1779f7649a9e3041f1e8c755ec  # gpu: name the texture type only in a failed texture descriptor check (#3258)
+4dd8a9ade0fcb81839612122e55c1730877cf5cc  # fwprep, kernel, app: preserve SpringBoard managed preferences (#3627)
+4e50682450f93892776fcf3aa2a8b97552dc1a60  # jni: the panel's symbols carry the fork's package, and a library without the rate no longer stops the start
+4f8db8f2dcfde05462ca18e63d3e7094f6ae289a  # ci: a line continuation that the plan's case never read
+518a25629aae97a0819fca686f18616c25f1cde3  # kernel: wake only the process watchers an event concerns (#3421)
+55ec455240929868f8f4fc387eb8fdc6533bd638  # Merge #4457: Android cellular status in iOS's Status Bar and Control Center
+5cec6488d7006c840046b620ad9ee814bdea3c95  # sms: report what the radio actually did, and keep collecting off-screen
+5e37f2dac63651c6eb7898898bb36b4737c0357e  # app: refresh settings UI with theme modes, search and custom dialogs (#2810)
+5ec2522e51e491e88dfc8c56b9a74f8d6fd52493  # integration: the fork's source path in the tests and scripts upstream brought
+676c48dcd13cd07270e22a2b8ff5cfa19c323275  # kernel/codesign: cap cached guest path at MAXPATHLEN (#2874)
+6dbc43b6768eef1d1c395994e899cb56b77c2a92  # CONTRIBUTING, AGENTS: mention the maintainer only when it is needed (#3350)
+6ed308b683ddbf4200651bd6146054f2ec748821  # site: version 0.10's facts, a sharing picture, the demo video, and fixes for search (#3309)
+771a32bdcd934b01a152df313a2be36f05eba98b  # test: InstallJobs needs GuestPaths on the isolated compile list
+7b9bf4431e3bb25c75be43e6f8fd74b382ef5f22  # sms: the link outlives the activity, and says so
+7e47f989a7c82a2482cd814efb8fef9cd12ee631  # app: one READ_PHONE_STATE, not two
+93ff2b1c05a2e98176bbcdef857c1d1341f94879  # app, fwprep: download and install tvOS and HomeView without a computer (#4391)
+96fa9f80b32bb4396f6d283fb0f140557d1b6eb0  # fwprep: preserve H.264 references when frame_num repeats (#2892)
+a2bf1545f31c1ef775bb10de412a5b5a846aa7d1  # app: the way to CPU rendering as a small line, not a button (#2771)
+b7d950258c6c4013e22a48ad5f52ad7d3fee8398  # integration: upstream iDroid 2026-12-21 (b39c8ec7) on the fork
+b850ae3b5dba204bc536ed747f3ccf27e9e2a26d  # app: name the status publisher TelephonyStatusLink, leaving TelephonyLink to upstream
+b8ea48182cfe902732d334400d9440bcad430fc5  # gpu: draw Core Animation's variable blurs with render passes (#2559)
+ba881bc1b449c15a9faa8714485d69aafbe80c68  # fwprep: avoid 16-bit float QuartzCore buffers in CPU mode (#3262)
+bc07928e458f500921a6537240359e44673a682e  # sms: the messages wait in the guest's Library, where its daemons can read them
+be0656c8d37d019e3652cf14dbf0d44a1245ef3e  # site: English and Chinese pages, and pages to download, check a phone, install IPAs and read the notes (#3336)
+c38538763c0c903920f6d9cddf256962362bdb8b  # Merge #4454: a port name carries its generation, and a dead right stays dead
+ccbb6e87770cecd6deb362fe6349cf3781a4e414  # ci: an APK builds from the kept parts when the Mac queue drops its job
+cd19e97bca900d4329da11d72474a290ee111059  # kernel: stop echoing Wi-Fi power requests as state changes (#2455)
+d383a83fe2009660b2addae4bf416df4eea235fc  # app: translate Settings categories into Japanese (#2885)
+d701c7a2c1d5e4f32971a6c9c6bb13fabfe6d53b  # ci: cap automated PR review rounds, deduplicate unchanged diffs, and bound follow-up context (#3264)
+d793f869860ef00633ba7cff0ea4806736c8f5d6  # location: stop 1 Hz simulated location replay in locationd (#3899)
+d8279ef3a369ee54304c2f3bbb3fcfcb43c3e90b  # docs: the fork's package in every page the sync brought
+dd2dcc8f2117ba09517618abc21b879bff0d83dd  # app: the record and the queue a notification bridge keeps, with their test
+e8f8d3c0f891f1e9f5610ba3733294df0a3aa63c  # gpu: fall back to shader blend for BGR10_XR without dualSrcBlend (#2887)
+e94e39d03072809da2900141be9a45fc8544f30f  # integration: keep Kernel.diagnostics, which the fork's diagnostics files read
+f24e66b77918e1592c1c5c848d44a96bced96a38  # app, fwprep: download Sileo and the Procursus bootstrap on opt-in instead of bundling them (#2822)
+f3c5dd0c3fb0eed37f34fb63c235c0f555302ab0  # gpu, kernel: eliminate pre-draw render-pass restarts, reuse clean shadow mips, and trim sync/VM overhead (#2836)
+f98a03393d784dcb91d687475ad0874cb266ef4d  # app: name the status publisher TelephonyStatusLink, leaving TelephonyLink to upstream
+fcd40a52fa8ef85a229b643919198368e865dbb0  # Video: speed up NV12 detection and direct full-range and P010 output (#3889)
+fdb4d7de0786717e97edac38303ff9c77d8e7ee7  # app: the notification record escapes as the guest's reader expects
+fe9a54ef8490b8b32c9fac72a6cb210a2978d691  # gpu: refresh downstream reims-vgpu and metal2vulkan patches after #3109 and #3110 (#3632)

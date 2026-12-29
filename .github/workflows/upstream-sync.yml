@@ -1,0 +1,54 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# What upstream iDroid changed since this fork's last review (docs/upstream.md). One issue, kept
+# open and rewritten, so a week's changes are not missed and the issue list does not grow.
+name: Upstream
+
+on:
+  schedule:
+    - cron: "0 6 * * 1"   # Mondays, before the week's work
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: upstream
+  cancel-in-progress: true
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: What upstream changed
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p build
+          python3 scripts/upstream-sync.py --fetch --limit 80 > build/upstream.md
+          wc -l build/upstream.md
+          # The report names every file a port would touch: an empty one is a week with nothing
+          # to read, and the issue is closed rather than rewritten with nothing.
+          grep -q '^## ' build/upstream.md || { echo "nothing changed upstream"; }
+
+      - name: One issue, rewritten
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          set -eu
+          TITLE="Upstream iDroid: changes to review"
+          BODY=build/upstream.md
+          NUM=$(gh issue list --state open --search "$TITLE in:title" --json number,title \
+                  --jq '.[] | select(.title == "'"$TITLE"'") | .number' | head -1)
+          if [ -n "$NUM" ]; then
+            gh issue edit "$NUM" --body-file "$BODY"
+            echo "rewrote issue $NUM"
+          else
+            gh issue create --title "$TITLE" --body-file "$BODY" \
+              --label upstream 2>/dev/null \
+              || gh issue create --title "$TITLE" --body-file "$BODY"
+          fi

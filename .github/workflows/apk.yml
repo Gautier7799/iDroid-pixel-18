@@ -4,7 +4,7 @@
 # once (not a pre-release), which the app's check for new versions offers (UpdateCheck.java).
 #
 # A build of main (a push, or a run by hand) is the beta: the pre-release "beta", its tag
-# moved to the commit, its APK always iDroid-beta.apk, its name "iDroid beta VERSION", from
+# moved to the commit, its APK always Pixdroid-beta.apk, its name "Pixdroid beta VERSION", from
 # which the app reads the version (UpdateCheck.java) where the user turned on beta builds in
 # the settings.
 #
@@ -14,12 +14,19 @@
 # does (the GPU library with the metallibs committed in reims-vgpu's working copy, gpu/README.md),
 # takes what `ios` made, and packs the APK.
 #
-# The Macs are few and every run waited for one, so what `ios` makes is kept (a cache) under a
+# The Macs are few and every run waited for one - and a job the pool has no runner for is
+# cancelled at fifteen minutes, which is why the bundles also have a workflow of their own
+# (bundle-macos.yml, whose artifact the Linux-only APK takes) - so what `ios` makes is kept under a
 # key of all it is made from: guest/, the scripts that build it, the sources the bundles are made
 # of (the pins, reims-vgpu's patches and gpu/bundle), and this file, which names the Xcode.
 # `ios-kept` looks for it on a Linux runner, and where it is there (most changes touch none of
 # that) `ios` is skipped and `build` takes the kept parts. A new image of the Mac runner (its
 # macOS, its Xcode's build) is only met when one of those files next changes.
+#
+# What the Mac on this pool cannot build: guest/audio's CoreAudio server plug-in names
+# CoreAudio/AudioServerPlugIn.h, which the iOS SDK has from 27 on and 26.5 has not (the header is
+# macOS's), so `ios` stops there on the hosted image - before the Metal bundles, which have a
+# workflow of their own for that reason (bundle-macos.yml). The GPU path does not need this job.
 #
 # Signing: the repository secret ANDROID_KEYSTORE (build/debug.keystore, base64) signs with the
 # project's key, so a build installs over the last one. Without it (pull requests from forks)
@@ -28,12 +35,16 @@ name: APK
 
 on:
   push:
-    branches: [main]
+    branches: [main, pixel8-edition, feat/v012-integration-2026-12-22]
     tags: ['v*']
     paths-ignore: ['site/**', '**/*.md', '.github/workflows/site.yml', '.github/workflows/issues.yml', '.github/workflows/pr-review.yml', '.github/workflows/docker.yml', '.github/workflows/cache-prune.yml', '.github/ISSUE_TEMPLATE/**', '.github/scripts/**', '.github/prompts/**']
   pull_request:
     paths-ignore: ['site/**', '**/*.md', '.github/workflows/site.yml', '.github/workflows/issues.yml', '.github/workflows/pr-review.yml', '.github/workflows/docker.yml', '.github/workflows/cache-prune.yml', '.github/ISSUE_TEMPLATE/**', '.github/scripts/**', '.github/prompts/**']
   workflow_dispatch:
+    inputs:
+      version:
+        description: "Version name for the APK (default: from git describe)"
+        required: false
 
 # A pull request's newer push ends its older run. A run on main or a tag goes to its end: it is
 # the one whose kept builds (the caches below) every pull request reads, and ended early it keeps
@@ -52,93 +63,340 @@ permissions:
 env:
   RVG_COMMITTED_METALLIBS: 1
   NDK_VERSION: 29.0.14206865
-  XCODE_VERSION: "27.2"
+  # What the hosted macos-26 image carries: Xcode 26.2 through 26.6, and the iOS 26.5 SDK with
+  # the newest of them. There is no xcode-27 label and no image with the iOS 27 SDK; the guest's
+  # audio driver takes AudioServerPlugIn.h from the macOS SDK of the same Xcode
+  # (scripts/build-audio.sh).
+  XCODE_VERSION: "26.6"
 
 jobs:
   ios-kept:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      actions: read
     outputs:
       key: ${{ steps.key.outputs.key }}
-      hit: ${{ steps.kept.outputs.cache-hit }}
+      hit: ${{ steps.verify.outputs.hit }}
+      # The commit whose parts are this tree's, or empty when none is: the SHA every Mac job, the
+      # Codemagic app and a release are named by (see the step below).
+      parts_sha: ${{ steps.parts_sha.outputs.sha }}
     steps:
       - uses: actions/checkout@v7
       # git's own list of those files (path, mode, content), so that a renamed source is another
       # key as a changed one is. Not scripts/gpu-sources.sh: a change to it changes no source.
       - id: key
         run: |
-          INPUTS=$(git ls-files -s -- guest site/idroid-logo.svg scripts/build-camera.sh \
-            scripts/build-audio.sh scripts/build-installer.sh scripts/build-dns.sh \
-            scripts/build-location.sh \
+          # guest/sms is not here: no script of the ios job compiles it, and its headers reach
+          # only tests/guest/sms.c, which test.yml keys on. A header changed there rebuilt
+          # every Mac part of the APK for nothing (2026-12-23).
+          # .github/actions/ios-parts/action.yml decides what goes into ios.tar: a part named
+          # there but not packed (guest-cellular, 2026-12-25) leaves a cache that looks whole.
+          INPUTS=$(git ls-files -s -- guest ':(exclude)guest/sms' .github/actions/ios-parts/action.yml \
+            site/idroid-logo.svg scripts/build-camera.sh scripts/build-airplay.sh \
+            scripts/build-audio.sh scripts/build-gamepad.sh scripts/build-installer.sh scripts/build-dns.sh \
+            scripts/build-location.sh scripts/build-telephony.sh scripts/build-cellular.sh \
+            scripts/test-ftvc.sh tests/host/FtvcEncoderTest.m tests/host/ftvctimingtest.c \
             scripts/build-gpu.sh gpu/env.sh gpu/sources.lock gpu/patches/reims-vgpu gpu/bundle)
           [ -n "$INPUTS" ]
           echo "key=ios-xcode-${XCODE_VERSION}-$(printf '%s\n' "$INPUTS" | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      # On a pull_request event GitHub checks out a synthetic merge commit and calls it GITHUB_SHA,
+      # but nothing outside this run builds that commit: a Mac of the pool builds the checked-out
+      # tree, Codemagic's app builds the branch's head, and a release is tagged with the commit it
+      # was packed from. Asking a release or Codemagic for GITHUB_SHA therefore never matched on a
+      # pull request (2026-12-28, run 52254547883: `build` waited for ios-parts-d762cdc…, a tag
+      # Codemagic would have written as ios-parts-f29193e…). The head's parts are this tree's when
+      # the files they are built from are the same, which is what scripts/ios-parts-sources.sh
+      # answers over path, mode and content; when they differ no head commit is named and nothing
+      # of another tree's is taken.
+      - name: The commit whose parts are this tree's
+        id: parts_sha
+        env:
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          ours=$(scripts/ios-parts-sources.sh "$GITHUB_SHA")
+          if [ "$HEAD_SHA" = "$GITHUB_SHA" ]; then
+            echo "sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! git fetch --depth=1 -q origin "$HEAD_SHA"; then
+            echo "sha=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          theirs=$(scripts/ios-parts-sources.sh "$HEAD_SHA")
+          if [ "$ours" != "$theirs" ]; then
+            echo "$HEAD_SHA's parts sources are not this tree's ($theirs, not $ours): no parts are taken from it"
+            echo "sha=" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "sha=$HEAD_SHA" >> "$GITHUB_OUTPUT"
+          echo "$HEAD_SHA's parts sources are this tree's ($ours)"
       - uses: actions/cache/restore@v6
         id: kept
         with:
           path: build/ios
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
+      # A tag's caches are its own scope, so a release tagged off a branch sees none of the
+      # branch's, and the macOS runners are often busy. The parts a green run of this same
+      # commit uploaded are the same parts: the key is the same, only the scope differs.
+      - name: Parts of this commit, from a run that made them
+        if: steps.kept.outputs.cache-hit != 'true'
+        id: parts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for RUN in $(gh run list --workflow apk.yml --commit "$GITHUB_SHA" --status success \
+                       --limit 5 --json databaseId -q '.[].databaseId'); do
+            if gh run download "$RUN" -n ios -D build/ios 2>/dev/null; then
+              echo "hit=true" >> "$GITHUB_OUTPUT"
+              echo "the parts of $GITHUB_SHA are those of run $RUN"
+              exit 0
+            fi
+          done
+          echo "hit=false" >> "$GITHUB_OUTPUT"
+      # Two commits whose parts sources are the same build the same parts: the digest is the files
+      # the ios job compiles (scripts/ios-parts-sources.sh), not a guess about the diff. On
+      # 2026-12-26 f7aa8282 and e00bd0e0 differed only in workflow files, and the parts of the one
+      # were used for the other instead of waiting for a Mac that might not answer.
+      - name: Parts of a commit whose sources are this commit's
+        id: samesources
+        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ours=$(scripts/ios-parts-sources.sh "$GITHUB_SHA")
+          for row in $(gh run list --workflow apk.yml --limit 20 --json databaseId,headSha \
+                       -q '.[] | "\(.databaseId):\(.headSha)"'); do
+            id=${row%%:*}; sha=${row#*:}
+            [ "$sha" = "$GITHUB_SHA" ] && continue
+            git fetch --depth=1 -q origin "$sha" 2>/dev/null || continue
+            theirs=$(scripts/ios-parts-sources.sh FETCH_HEAD) || continue
+            [ "$ours" = "$theirs" ] || continue
+            rm -rf build/ios && mkdir -p build/ios
+            if gh run download "$id" -n ios -D build/ios 2>/dev/null && [ -f build/ios/ios.tar ]; then
+              echo "the parts of $sha are this commit's parts: same sources ($ours)"
+              echo "hit=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "hit=false" >> "$GITHUB_OUTPUT"
 
+      # The same push starts a Codemagic build (codemagic.yaml). When that build publishes the
+      # archive to a release named after this commit, no secret is needed on this side: the tag is
+      # the commit, the archive's own SHA-256 is beside it, and every part must be inside it.
+      - name: Parts of this commit, from its release asset
+        id: release_asset
+        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && steps.samesources.outputs.hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PARTS_SHA: ${{ steps.parts_sha.outputs.sha }}
+        run: |
+          # One look: the Mac jobs start the moment this job ends, and a wait here would hold
+          # them behind it. The waiting happens in `build`, where nothing else is left to start.
+          rm -rf build/ios && mkdir -p build/ios
+          if [ -z "$PARTS_SHA" ]; then
+            echo "no commit carries this tree's parts sources: no release is asked"
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if ! gh release download "ios-parts-${PARTS_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -f build/ios/ios.tar.sha256 ]; then
+            if ! (cd build/ios && sha256sum -c ios.tar.sha256); then
+              echo "::error::the release's ios.tar does not match its own SHA-256"
+              rm -rf build/ios
+              echo "hit=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            echo "::error::the release carries no ios.tar.sha256"
+            rm -rf build/ios
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -f build/ios/ios.tar.commit ] && [ "$(cat build/ios/ios.tar.commit)" != "$PARTS_SHA" ]; then
+            echo "::error::the release's archive was packed from $(cat build/ios/ios.tar.commit), not $PARTS_SHA"
+            rm -rf build/ios
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for part in camera guest-airplay guest-audio guest-gamepad guest-installer guest-dns guest-location guest-telephony guest-cellular; do
+            tar -tf build/ios/ios.tar | grep -q "^$part/" || { echo "::error::the release's archive carries no $part"; rm -rf build/ios; echo "hit=false" >> "$GITHUB_OUTPUT"; exit 0; }
+          done
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+          echo "the parts of $PARTS_SHA are that release's, and its sources are this tree's"
+
+      # The Mac's parts from Codemagic, when GitHub's image had no runner to give: the same
+      # scripts, packed the same way (codemagic.yaml), and scripts/fetch-codemagic-ios.py takes an
+      # archive only if it is this commit's and carries every part.
+      # A secret cannot be read in a step's if: the workflow fails to parse and no job starts.
+      # It is read in the step, which ends at once when there is none.
+      - name: Parts of this commit, from Codemagic
+        id: codemagic
+        if: steps.kept.outputs.cache-hit != 'true' && steps.parts.outputs.hit != 'true' && steps.release_asset.outputs.hit != 'true' && steps.samesources.outputs.hit != 'true'
+        env:
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CODEMAGIC_APP_ID: ${{ vars.CODEMAGIC_APP_ID }}
+          PARTS_SHA: ${{ steps.parts_sha.outputs.sha }}
+        run: |
+          if [ -z "$PARTS_SHA" ]; then
+            echo "no commit carries this tree's parts sources: Codemagic is not asked for another's"
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$CODEMAGIC_API_TOKEN" ]; then
+            echo "no CODEMAGIC_API_TOKEN: Codemagic is not asked"
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ -z "$CODEMAGIC_APP_ID" ]; then
+            echo "no CODEMAGIC_APP_ID: Codemagic knows no app to ask (repository variable)"
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if python3 scripts/fetch-codemagic-ios.py --commit "$PARTS_SHA" --out build/ios; then
+            echo "hit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      # A part the build needs and the archive does not carry is not a hit: the cached archive
+      # made one run fail on an APK it had already produced, and a cache hit that repeats it
+      # costs the same run twice.
+      - name: The archive carries every part
+        id: verify
+        run: |
+          if [ "${{ steps.kept.outputs.cache-hit }}" != "true" ] && [ "${{ steps.parts.outputs.hit }}" != "true" ] && [ "${{ steps.samesources.outputs.hit }}" != "true" ] && [ "${{ steps.release_asset.outputs.hit }}" != "true" ] && [ "${{ steps.codemagic.outputs.hit }}" != "true" ]; then
+            echo "hit=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          for part in camera guest-airplay guest-audio guest-installer guest-dns guest-location guest-telephony guest-cellular; do
+            if ! tar -tf build/ios/ios.tar | grep -q "^$part/"; then
+              echo "::warning::ios.tar carries no $part: the parts are built again"
+              rm -rf build/ios
+              echo "hit=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          done
+          echo "hit=true" >> "$GITHUB_OUTPUT"
+
+      # `build` takes the parts from this run's ios artifact: a Mac job uploads it when it builds
+      # them, and this job uploads it when it found them elsewhere.
+      - uses: actions/upload-artifact@v7
+        if: steps.verify.outputs.hit == 'true' && steps.samesources.outputs.hit == 'true'
+        with:
+          name: ios
+          path: build/ios
+
+  # xcode-27, not macos-26: every ios job asked for macos-26 waited fifteen minutes with no
+  # runner and was cancelled - thirteen runs in a row on 2026-12-24 - while the guest's programs
+  # on xcode-27 built in two minutes on 2026-12-22. The label is the one this repository's Macs
+  # answer to.
   ios:
     needs: ios-kept
     if: needs.ios-kept.outputs.hit != 'true'
-    runs-on: xcode-27
+    runs-on: ${{ vars.MACOS_LABEL || 'xcode-27' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
-      - name: Xcode
-        run: |
-          DEVELOPER_DIR="/Applications/Xcode_${XCODE_VERSION}.app/Contents/Developer"
-          echo "DEVELOPER_DIR=$DEVELOPER_DIR" >> "$GITHUB_ENV"
-          DEVELOPER_DIR="$DEVELOPER_DIR" xcrun --sdk iphoneos --show-sdk-version
+      - uses: ./.github/actions/ios-parts
 
-      # The Metal bundles are built from reims-vgpu's guest sources and gpu/bundle alone: kept by
-      # themselves as well, so that a change to guest/ does not build them again.
-      - uses: actions/cache@v6
-        id: bundle
-        with:
-          path: |
-            build/gpu/bundle/reims-graphics.bundle
-            build/gpu/bundle-watch/reims-graphics.bundle
-            build/gpu/bundle-mac/reims-graphics.bundle
-          key: bundle-xcode-${{ env.XCODE_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/bundle/**', 'gpu/env.sh', 'scripts/build-gpu.sh') }}
+  # The same parts, asked for at the same time from GitHub's own macOS image instead of the
+  # xcode-27 pool. On 2026-12-24 ios waited 15 minutes and was dropped while ios-retry was given
+  # a runner 9 seconds later (run 51657667145), and ios-retry-2 was dropped by macos-26 in the
+  # same 15 minutes: one queue answers and the other does not, and which one changes by the
+  # hour. Two attempts in parallel mean the build takes whichever answers first; the parts land
+  # in the same cache, so the second one to finish finds them there.
+  ios-macos:
+    needs: ios-kept
+    if: needs.ios-kept.outputs.hit != 'true'
+    # macos-26 carries Xcode 26.6, which built these parts on 2026-12-25; no other GitHub-hosted
+    # image does (macos-15 has Xcode 16, too old for -miphoneos-version-min=27.0). When the image
+    # has no capacity - ten attempts were cancelled with an empty runner_name that day - a Mac of
+    # your own answers instead: set the repository variable MACOS_LABEL to its runner's label and
+    # this job asks there, with no change to this file.
+    runs-on: ${{ vars.MACOS_LABEL || 'macos-26' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-parts
 
-      - name: Camera provider, speaker driver, IPA installer, DNS bridge and location daemon
-        run: |
-          scripts/build-camera.sh
-          scripts/build-audio.sh
-          scripts/build-installer.sh
-          scripts/build-dns.sh
-          scripts/build-location.sh
-      - name: Metal bundles
-        if: steps.bundle.outputs.cache-hit != 'true'
-        run: |
-          scripts/gpu-sources.sh reims-vgpu
-          JOBS=$(sysctl -n hw.ncpu) scripts/build-gpu.sh bundle
+  # A Mac the queue drops is cancelled, not failed, and the run then has no parts and no APK
+  # (2026-12-23, 2026-12-24). Two more attempts, as test.yml makes at the guest's programs.
+  ios-retry:
+    needs: [ios-kept, ios, ios-macos]
+    # A Mac the queue drops ends as cancelled, and an attempt that never started can end as
+    # skipped: naming those two left the retries skipped on 2026-12-24 (runs 51591352710,
+    # 51610008523), so this asks the one result that needs no retry instead.
+    if: >-
+      always() && needs.ios-kept.outputs.hit != 'true'
+      && needs.ios.result != 'success' && needs.ios.result != 'skipped'
+      && needs.ios-macos.result != 'success'
+    runs-on: ${{ vars.MACOS_LABEL || 'xcode-27' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-parts
 
-      # One archive, which keeps the files' modes as they are: an artifact's files lose them.
-      - name: Pack
-        run: |
-          mkdir -p build/ios
-          tar -cf build/ios/ios.tar -C build camera guest-audio guest-audio-mac guest-installer guest-dns \
-            guest-location \
-            gpu/bundle/reims-graphics.bundle gpu/bundle-watch/reims-graphics.bundle \
-            gpu/bundle-mac/reims-graphics.bundle
-          ls -l build/ios
-      - uses: actions/upload-artifact@v7
-        with:
-          name: ios
-          path: build/ios/
-          retention-days: 1
-          if-no-files-found: error
+  ios-retry-2:
+    needs: [ios-kept, ios-retry]
+    if: >-
+      always() && needs.ios-kept.outputs.hit != 'true'
+      && needs.ios-retry.result != 'success' && needs.ios-retry.result != 'skipped'
+    # The last attempt goes to GitHub's own macOS image instead of the xcode-27 pool: that pool
+    # answered on 2026-12-22 (run 51164876858, guest-build on runner "GitHub Actions 1000004670")
+    # and assigned nothing to three ios attempts on 23 and 24 December, while macos-26 answered
+    # this repo's ios job the same day (run 51145227978, runner "GitHub Actions 1000004633").
+    # Both are real: neither is a name guessed at.
+    runs-on: ${{ vars.MACOS_LABEL || 'macos-26' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-parts
+
+  # Two more windows after ios-retry-2, because the pool frees by the hour and not by the try: on
+  # 2026-12-28 four attempts were dropped at fifteen minutes each (run 52254547883, empty
+  # runner_name on all four) while macos-26 had answered the same job at 12:47 the day before
+  # (run 52110819987, runner "GitHub Actions 1000006166"). Each attempt is another fifteen minutes
+  # at a queue, and the parts of the one that answers land in the cache and the run's artifact
+  # that `build` takes, so the later attempts cost nothing once one has built.
+  ios-retry-3:
+    needs: [ios-kept, ios-retry-2]
+    if: >-
+      always() && needs.ios-kept.outputs.hit != 'true'
+      && needs.ios-retry-2.result != 'success' && needs.ios-retry-2.result != 'skipped'
+    runs-on: ${{ vars.MACOS_LABEL || 'macos-26' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-parts
+
+  ios-retry-4:
+    needs: [ios-kept, ios-retry-3]
+    if: >-
+      always() && needs.ios-kept.outputs.hit != 'true'
+      && needs.ios-retry-3.result != 'success' && needs.ios-retry-3.result != 'skipped'
+    runs-on: ${{ vars.MACOS_LABEL || 'xcode-27' }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/ios-parts
 
   build:
-    needs: [ios-kept, ios]
-    # ios skipped is the kept parts found; without this a skipped need skips this.
-    if: >-
-      !cancelled() && needs.ios-kept.result == 'success'
-      && (needs.ios.result == 'success' || needs.ios.result == 'skipped')
+    needs: [ios-kept, ios, ios-macos, ios-retry, ios-retry-2, ios-retry-3, ios-retry-4]
+    # ios skipped is the kept parts found; without this a skipped need skips this. A Mac the
+    # queue drops is cancelled, not failed, and GitHub answers cancelled() true for the jobs
+    # that follow one, so this is always() and asks the results it needs itself: the kept parts
+    # ios-kept has just found are everything the build takes from the Mac.
+    # A Mac that never answered is not a reason to have no APK, and a Mac that failed is: the two
+    # are told apart in the first step, where a failure in the needs stops the build and a
+    # cancellation is left to the step that takes the newest parts that exist. Asking that of one
+    # condition here was tried on 2026-12-26 and the job skipped itself instead (run 51985103073).
+    if: always() && needs.ios-kept.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     outputs:
@@ -197,14 +455,14 @@ jobs:
           key: gpu-linux-${{ hashFiles('gpu/sources.lock', 'gpu/patches/reims-vgpu/**', 'gpu/patches/metal2vulkan/**') }}
           restore-keys: gpu-linux-
 
-      # Turnip and what loads it (scripts/build-gpu.sh driver), built from the pinned Mesa and
-      # libadrenotools: kept, and not built again where neither the pins, the shim nor what writes
-      # its notices changed. Only non-PR runs save it (below).
+      # Turnip, PanVK and what loads them (scripts/build-gpu.sh driver), built from the pinned
+      # Mesa, mali-panvk and libadrenotools: kept, and not built again where neither the pins, the
+      # shim nor what writes their notices changed. Only non-PR runs save it (below).
       - uses: actions/cache/restore@v6
         id: driver
         with:
           path: build/gpu/driver
-          key: driver-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/mesa/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
+          key: driver-${{ env.NDK_VERSION }}-${{ hashFiles('gpu/sources.lock', 'gpu/patches/mesa/**', 'gpu/patches/panvk/**', 'scripts/build-gpu.sh', 'scripts/source-terms.py', 'gpu/host/vulkan_shim.*', 'gpu/host/vulkan_adapt*', 'gpu/env.sh') }}
 
       - name: GPU sources
         if: steps.gpu-dist.outputs.cache-hit != 'true'
@@ -248,20 +506,73 @@ jobs:
         with:
           path: build/ios
           key: ${{ needs.ios-kept.outputs.key }}
+      # Nothing to download when no Mac job ran at all: the parts step below then takes the
+      # newest ones that exist, and the job must not end here for a missing artifact.
       - uses: actions/download-artifact@v8
         if: steps.kept.outputs.cache-hit != 'true'
+        continue-on-error: true
         with:
           name: ios
           path: build/ios
       - uses: actions/cache/save@v6
-        if: steps.kept.outputs.cache-hit != 'true'
+        if: steps.kept.outputs.cache-hit != 'true' && steps.verify.outputs.hit == 'true'
         with:
           path: build/ios
           key: ${{ needs.ios-kept.outputs.key }}
-      - name: Camera provider, speaker driver, IPA installer, DNS bridge and Metal bundles (from ios)
+      # Everything the Macs were asked for has been asked, and none of them answered: the push
+      # also started a Codemagic build of this commit, and its release appears when it ends.
+      - name: This commit's parts, waited for
+        if: steps.kept.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CODEMAGIC_API_TOKEN: ${{ secrets.CODEMAGIC_API_TOKEN }}
+          CODEMAGIC_APP_ID: ${{ vars.CODEMAGIC_APP_ID }}
+          # ios-kept named the commit whose parts are this tree's; empty when none is, and then
+          # neither a release nor Codemagic can be this tree's parts.
+          PARTS_SHA: ${{ needs.ios-kept.outputs.parts_sha }}
+        run: |
+          if [ -f build/ios/ios.tar ]; then echo "the parts are here"; exit 0; fi
+          if [ -z "$PARTS_SHA" ]; then
+            echo "::error::no commit carries this tree's parts sources: only a Mac that builds this tree can make them"
+            exit 1
+          fi
+          for try in $(seq 1 23); do
+            rm -rf build/ios && mkdir -p build/ios
+            if gh release download "ios-parts-${PARTS_SHA}" -p 'ios.tar*' -D build/ios 2>/dev/null; then
+              if (cd build/ios && sha256sum -c ios.tar.sha256) \
+                 && [ "$(cat build/ios/ios.tar.commit)" = "$PARTS_SHA" ]; then
+                echo "the parts are the release of $PARTS_SHA, and its archive is whole"
+                cat build/ios/ios.tar.env
+                exit 0
+              fi
+              echo "::error::the release of $PARTS_SHA is not this commit's archive, or is not whole"
+              exit 1
+            fi
+            if [ -n "$CODEMAGIC_API_TOKEN" ]; then
+              if python3 scripts/fetch-codemagic-ios.py --commit "$PARTS_SHA" --out build/ios; then
+                echo "the parts are the Codemagic build of $PARTS_SHA"
+                exit 0
+              fi
+            fi
+            echo "no parts for $PARTS_SHA yet (try $try of 23)"
+            sleep 120
+          done
+          echo "::error::no Mac answered for $PARTS_SHA and Codemagic has no finished build of it: no APK is built from parts of another commit"
+          exit 1
+
+      - name: Camera provider, mirroring encoder, speaker driver, IPA installer, DNS bridge and Metal bundles (from ios)
         run: |
           tar -xf build/ios/ios.tar -C build
+          test -f build/guest-cellular/idroid-cellular
           tar -tf build/ios/ios.tar | cut -d/ -f1-3 | sort -u
+
+      # A failure in the needs is a fact about this commit: a Mac that could not build its parts
+      # must not be papered over with older binaries. A cancellation is not a fact about it.
+      - name: A Mac that failed to build the parts stops the build here
+        if: contains(join(needs.*.result, ','), 'failure')
+        run: |
+          echo "::error::a Mac job failed: this commit's guest parts were not built, and an older binary will not stand in for them"
+          exit 1
 
       - name: GPU library
         if: steps.gpu-dist.outputs.cache-hit != 'true'
@@ -288,12 +599,18 @@ jobs:
       - name: GPU host
         run: scripts/build-gpu.sh host
 
-      - name: Turnip and libadrenotools (gpu-host --driver)
+      - name: Turnip, PanVK and libadrenotools (gpu-host --driver)
         if: steps.driver.outputs.cache-hit != 'true'
         run: |
-          scripts/gpu-sources.sh libadrenotools mesa
+          scripts/gpu-sources.sh libadrenotools mesa panvk
           sudo apt-get update -q
-          sudo apt-get install -y -q bison flex glslang-tools
+          sudo apt-get install -y -q bison flex glslang-tools pkg-config patch spirv-tools \
+            clang-20 llvm-20-dev libclang-20-dev libclc-20-dev libllvmspirvlib-20-dev
+          # Meson looks for llvm-config by its unversioned name first: pin the one LLVM 20
+          # installation so clang, LLVM, libclc and the SPIR-V translator are one version.
+          LLVM_CONFIG="$(command -v llvm-config-20 || echo /usr/lib/llvm-20/bin/llvm-config)"
+          test -x "$LLVM_CONFIG"
+          sudo ln -sf "$LLVM_CONFIG" /usr/local/bin/llvm-config
           # Ubuntu's Meson is older than the one Mesa's meson.build asks for.
           python3 -m pip install --user --break-system-packages meson mako packaging pyyaml
           PATH="$HOME/.local/bin:$PATH" scripts/build-gpu.sh driver
@@ -309,35 +626,106 @@ jobs:
           KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
         run: |
           mkdir -p build
-          if [ -n "$KEYSTORE" ]; then
-            echo "$KEYSTORE" | base64 --decode > build/debug.keystore
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
-            echo "::error::a release needs the project's key (secret ANDROID_KEYSTORE)"; exit 1
-          else
-            echo "::warning::no ANDROID_KEYSTORE secret: signed with a key made for this run"
+          if [ -z "$KEYSTORE" ]; then
+            # A key made here is a new app identity: nothing installs over it, and the next
+            # build would not install over this one. There is no build without the project's key.
+            echo "::error::no ANDROID_KEYSTORE secret: add the project's keystore (base64) and ANDROID_KEYSTORE_PASSWORD"
+            exit 1
           fi
+          echo "$KEYSTORE" | base64 --decode > build/debug.keystore
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      # git counts the commits, and this branch's count is under the code a phone already has:
+      # Android refuses that as a downgrade. 1665 is the floor the owner set; the check stays.
+      - name: The version code the phone will accept
+        run: |
+          N=$(git rev-list --count HEAD 2>/dev/null || echo 1)
+          CODE=$(( N > 1665 ? N : 1665 ))
+          echo "VERSION_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "version code $CODE (commits $N, floor 1665)"
 
       - name: APK
         id: apk
+        env:
+          VERSION_NAME: ${{ inputs.version || '1.0-pixel8' }}
+          PIXDROID_REQUIRE_KEY: 1
+          PIXDROID_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          PIXDROID_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          PIXDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
           scripts/build-apk.sh | tee build/apk.log
           # Every part is in it: build-apk.sh only warns about a missing one.
           if grep '^build-apk.sh: no' build/apk.log; then exit 1; fi
+          unzip -p build/apk/idroid.apk assets/airplay/H264H7.videoencoder |
+            cmp - build/guest-airplay/H264H7.videoencoder
+          unzip -l build/apk/idroid.apk > build/apk-contents.txt
+          for lib in libidroid_vulkan.so libvulkan_freedreno.so libvulkan_panfrost.so; do
+            grep -q "lib/arm64-v8a/$lib\$" build/apk-contents.txt ||
+              { echo "::error::APK has no lib/arm64-v8a/$lib"; exit 1; }
+          done
           echo "version=$(sed -n 's/^build-apk.sh: version \([^ ]*\) .*/\1/p' build/apk.log)" >> "$GITHUB_OUTPUT"
-          NAME=iDroid-${GITHUB_REF_NAME//\//-}
-          [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=iDroid-$(git rev-parse --short HEAD)
+          NAME=Pixdroid-${GITHUB_REF_NAME//\//-}
+          [[ "$GITHUB_REF" == refs/tags/* ]] || NAME=Pixdroid-$(git rev-parse --short HEAD)
           mkdir -p out && cp build/apk/idroid.apk "out/$NAME.apk"
           (cd out && sha256sum "$NAME.apk" | tee "$NAME.apk.sha256")
           echo "NAME=$NAME" >> "$GITHUB_ENV"
 
-      - name: GPU driver selection
+      - name: Signature
+        env:
+          EXPECTED: ${{ vars.SIGNING_CERT_SHA256 }}
+        run: |
+          if [ -z "$EXPECTED" ]; then
+            echo "::error::no SIGNING_CERT_SHA256 variable: the certificate this project ships with is not declared"
+            exit 1
+          fi
+          python3 scripts/check-apk-signature.py --apk "out/$NAME.apk" --expect "$EXPECTED"
+
+      # Android refuses a downgrade, and its message for that is the same one it gives an APK
+      # with no library for the phone: a person cannot tell them apart. This says which it is,
+      # and puts the versionCode in the run's summary, so a release can be compared with what a
+      # phone already has before anyone installs it.
+      - name: Upgrade
+        run: |
+          CODE=$(sed -n 's/^build-apk.sh: version .* (\([0-9]*\))$/\1/p' build/apk.log | tail -1)
+          FLOOR=""
+          if [ "$(git rev-list --count HEAD)" -le 1 ]; then
+            echo "::warning::shallow clone: no tags to compare with, the downgrade check is skipped"
+          else
+            FLOOR=0
+            for tag in $(git tag --list 'v*'); do
+              n=$(git rev-list --count "$tag" 2>/dev/null || echo 0)
+              [ "$n" -gt "$FLOOR" ] && FLOOR="$n"
+            done
+          fi
+          python3 scripts/check-apk-upgrade.py --apk "out/$NAME.apk" --expect-code "${CODE:-0}" \
+            ${FLOOR:+--over "$FLOOR"} --abi arm64-v8a --device-sdk 37
+
+      - name: GPU in the package
+        run: python3 scripts/check-apk-gpu.py --apk "out/$NAME.apk" --expect gpu
+      - name: Android HID tests
+        run: |
+          CP="build/apk/classes:$ANDROID_HOME/platforms/android-36/android.jar"
+          mkdir -p build/hid-tests
+          for test in GamepadAudio GamepadInput GamepadPairing GamepadRumble GamepadTouch KeyboardUsage MouseState; do
+            javac --release 8 -Xlint:-options -cp "$CP" -d build/hid-tests "tests/host/${test}Test.java"
+            java -cp "build/hid-tests:$CP" "dev.gautier7799.pixdroid.${test}Test"
+          done
+
+      - name: GPU driver selection and guest failure diagnostics
         run: |
           CP="build/apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"
-          mkdir -p build/gpu-tests
-          javac --release 8 -Xlint:-options -cp "$CP" -d build/gpu-tests tests/android/GpuDriverTest.java
-          java -cp "build/gpu-tests:$CP" dev.idroid.panel.GpuDriverTest
+          mkdir -p build/panel-tests
+          for test in GpuDriver ExitArchive; do
+            javac --release 8 -Xlint:-options -cp "$CP" -d build/panel-tests "tests/android/${test}Test.java"
+            java -cp "build/panel-tests:$CP" "dev.gautier7799.pixdroid.${test}Test"
+          done
 
+      - name: TV remote
+        run: |
+          CP="build/apk/classes:$ANDROID_HOME/platforms/android-37.0/android.jar"
+          mkdir -p build/tv-tests
+          javac --release 8 -Xlint:-options -cp "$CP" -d build/tv-tests tests/android/TvRemoteTest.java
+          java -cp "build/tv-tests:$CP" dev.gautier7799.pixdroid.TvRemoteTest
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ env.NAME }}
@@ -353,12 +741,16 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write   # to start the Issues workflow's look at what the release fixed, and the site's build
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: iDroid-*   # the APK's, not ios's parts
+          pattern: Pixdroid-*   # the APK's, not ios's parts
           path: out
           merge-multiple: true
+      # A release this job publishes raises no release event (GitHub starts no workflow for
+      # what github.token does, except a dispatch), so it asks the Issues workflow itself. One
+      # a person published has raised that event already.
       - name: Release
         env:
           GH_TOKEN: ${{ github.token }}
@@ -368,9 +760,14 @@ jobs:
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" out/*.apk --clobber
           else
-            gh release create "$TAG" out/*.apk --title "iDroid ${TAG#v}" --latest --generate-notes \
+            gh release create "$TAG" out/*.apk --title "Pixdroid ${TAG#v}" --latest --generate-notes \
               --verify-tag
+            gh workflow run issues.yml --ref "${{ github.event.repository.default_branch }}" -f release_tag="$TAG" \
+              || echo "::warning::could not start the Issues workflow for $TAG"
           fi
+          # idroid.run's download page and release notes (site.yml), now that the APK is there.
+          gh workflow run site.yml --ref "${{ github.event.repository.default_branch }}" \
+            || echo "::warning::could not start the Site workflow for $TAG"
 
   # A build of main as the beta: the APK first, then the name that says its version, so the
   # app never offers a version whose APK is not there yet. Its notes, in English and Chinese
@@ -386,7 +783,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v8
         with:
-          pattern: iDroid-*   # the APK's, not ios's parts
+          pattern: Pixdroid-*   # the APK's, not ios's parts
           path: out
           merge-multiple: true
       - name: Beta
@@ -399,8 +796,8 @@ jobs:
           TAG=beta
           [ -n "$VERSION" ]
           mkdir beta
-          mv out/*.apk beta/iDroid-beta.apk
-          (cd beta && sha256sum iDroid-beta.apk | tee iDroid-beta.apk.sha256)
+          mv out/*.apk beta/Pixdroid-beta.apk
+          (cd beta && sha256sum Pixdroid-beta.apk | tee Pixdroid-beta.apk.sha256)
           SHORT=${GITHUB_SHA:0:7}
           LATEST=$(gh release view --json tagName --jq .tagName 2>/dev/null || true)
           LOG=""
@@ -434,9 +831,9 @@ jobs:
             gh api "repos/$GH_REPO/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null
           fi
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" beta/iDroid-beta.apk beta/iDroid-beta.apk.sha256 --clobber
-            gh release edit "$TAG" --prerelease --latest=false --title "iDroid beta $VERSION" --notes-file notes.md
+            gh release upload "$TAG" beta/Pixdroid-beta.apk beta/Pixdroid-beta.apk.sha256 --clobber
+            gh release edit "$TAG" --prerelease --latest=false --title "Pixdroid beta $VERSION" --notes-file notes.md
           else
-            gh release create "$TAG" beta/iDroid-beta.apk beta/iDroid-beta.apk.sha256 --verify-tag \
-              --prerelease --latest=false --title "iDroid beta $VERSION" --notes-file notes.md
+            gh release create "$TAG" beta/Pixdroid-beta.apk beta/Pixdroid-beta.apk.sha256 --verify-tag \
+              --prerelease --latest=false --title "Pixdroid beta $VERSION" --notes-file notes.md
           fi
