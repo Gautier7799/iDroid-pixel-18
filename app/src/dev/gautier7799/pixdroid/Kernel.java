@@ -356,6 +356,12 @@ final class Kernel {
         cmd.addAll(extra);
         boolean requestsGpu = BootStats.requestsGpu(cmd);
         if (device.ios()) Locales.reduceTransparency(c, root, cpuDisplay);
+        // The phone's lock screen follows the setting at every boot, not only in the volume
+        // fwprep made (FirmwareInstall passes -lockscreen): a root installed before the setting
+        // existed carries SBDontLockEver until this removes it.
+        if (device == Device.PHONE
+                && GuestLockScreen.apply(root, panelPrefs.getBoolean(GuestLockScreen.ENABLED, true)))
+            Log.i(TAG, "the guest's lock screen follows the setting");
         if (program.isEmpty()) cmd.add("/sbin/launchd"); else cmd.addAll(program);
         File ended = new File(home, "ikernel.reboot");
         ended.delete();  // what an earlier system said as it ended

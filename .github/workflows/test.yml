@@ -282,7 +282,8 @@ jobs:
             app/src/dev/gautier7799/pixdroid/SmsRecord.java tests/android/SmsRecordTest.java \
             app/src/dev/gautier7799/pixdroid/SmsState.java tests/android/SmsStateTest.java \
             app/src/dev/gautier7799/pixdroid/NetworkSummary.java tests/host/NetworkSummaryTest.java \
-            app/src/dev/gautier7799/pixdroid/PhantomGuide.java tests/android/PhantomGuideTest.java
+            app/src/dev/gautier7799/pixdroid/PhantomGuide.java tests/android/PhantomGuideTest.java \
+            app/src/dev/gautier7799/pixdroid/GuestLockScreen.java tests/host/GuestLockScreenTest.java
           for cls in SileoBootstrapTest PhoneDisplayTest PosterCacheTest IconCacheTest MacDesktopTest ScrollPacingTest MacKeyMapTest \
                      ExternalTrackpadTest AvcProtocolTest BluetoothDiscoveryTest BluetoothAttributesTest \
                      BluetoothSinkTest BluetoothHandoffTest TorchLinkTest FirmwareChunkLogTest \
@@ -293,7 +294,7 @@ jobs:
                      CameraSelectionTest \
                      BootStatsTest GpuCacheKeyTest LocalSocketInputTest BootWaitTest CameraYuvTest CellStatusStateTest NotifyStateTest ExitSummaryTest HapticDetectorTest NetworkReportTest \
                      UpdateSiteTest UpdateFeedTest NetworkSummaryTest ThermalSnapshotTest MacKeyMapCharTest PhantomGuideTest \
-                     TelephonyStatusTest SmsRecordTest SmsStateTest NotifyRecordTest; do
+                     TelephonyStatusTest SmsRecordTest SmsStateTest NotifyRecordTest GuestLockScreenTest; do
             java -cp build/host/java-classes "dev.gautier7799.pixdroid.$cls"
           done
           ANDROID_JAR="$(ls "$ANDROID_HOME"/platforms/android-*/android.jar | sort -V | tail -1)"
