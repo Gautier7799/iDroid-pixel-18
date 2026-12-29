@@ -434,6 +434,7 @@ public final class MainActivity extends Activity {
         }
         link = new PanelLink(panel, this, gamepad);
         panel.setLink(link);
+        HostBridge.publish(panel, link);  // a host launcher may show this panel in its window
         if (device.ios()) LocationLink.ask(this);  // where it is, for iOS's Location Services (asked once)
         else if (device == Device.MAC) LocationLink.askWifi(this);  // real SSID in macOS Wi-Fi
         if (device.ios()) TelephonyStatusLink.ask(this);  // the SIM and the network, for the guest (asked once)
@@ -1659,11 +1660,13 @@ public final class MainActivity extends Activity {
         thermalStatus = 0;
         link = new PanelLink(panel, this, gamepad);
         panel.setLink(link);
+        HostBridge.publish(panel, link);  // the link is new: a host shows the picture through this one
         super.onStop();
     }
 
     @Override
     protected void onDestroy() {
+        HostBridge.clear(panel);
         if (visible == self) visible = null;
         self.clear();
         if (Kernel.onEnd == end) Kernel.onEnd = null;
