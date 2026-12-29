@@ -427,6 +427,13 @@ final class PanelView extends SurfaceView implements SurfaceHolder.Callback, Pan
         draw();
     }
 
+    /** The picture's quarter turns from portrait, for a host that shows it on its own surface. */
+    int quarterTurnsForHost() {
+        synchronized (lock) {
+            return quarterTurns;
+        }
+    }
+
     void setLink(PanelLink link) {
         if (mac && this.link != link) cancelContacts(SystemClock.uptimeMillis() * 1000000L);
         int q;

@@ -57,6 +57,13 @@
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
+    <!-- A launcher of this fork that shows the guest's picture in its own window
+         (IosHostService). Asked of the host at install; the service also checks the
+         caller's package, so only a launcher this app knows can bind. -->
+    <permission
+        android:name="dev.gautier7799.pixdroid.permission.HOST_GUEST"
+        android:protectionLevel="normal" />
+
     <application
         android:name=".PixdroidApp"
         android:label="Pixdroid"
@@ -130,6 +137,17 @@
             android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
                 android:value="Keep the user-started guest OS running while its display is in the background, until shutdown." />
+        </service>
+        <!-- The guest's picture for a host launcher: a surface it owns, and its touches.
+             Exported so that a different app can bind; the permission and the package check
+             in onBind keep every other app out. -->
+        <service
+            android:name="dev.gautier7799.pixdroid.host.IosHostService"
+            android:exported="true"
+            android:permission="dev.gautier7799.pixdroid.permission.HOST_GUEST">
+            <intent-filter>
+                <action android:name="dev.gautier7799.pixdroid.action.IOS_GUEST_HOST" />
+            </intent-filter>
         </service>
         <service
             android:name=".DownloadService"
