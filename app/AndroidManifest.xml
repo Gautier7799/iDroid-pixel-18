@@ -29,6 +29,13 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
 
+    <!-- A launcher of this fork that shows the guest's picture in its own window
+         (IosHostService). Asked of the host at install; the service also checks the
+         caller's package, so only a launcher this app knows can bind. -->
+    <permission
+        android:name="dev.idroid.panel.permission.HOST_GUEST"
+        android:protectionLevel="normal" />
+
     <application
         android:label="iDroid"
         android:icon="@mipmap/ic_launcher"
@@ -146,5 +153,16 @@
                 <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
             </intent-filter>
         </provider>
+        <!-- The guest's picture for a host launcher: a surface it owns, and its touches.
+             Exported so that a different app can bind; the permission and the package check
+             in onBind keep every other app out. -->
+        <service
+            android:name="dev.idroid.host.IosHostService"
+            android:exported="true"
+            android:permission="dev.idroid.panel.permission.HOST_GUEST">
+            <intent-filter>
+                <action android:name="dev.idroid.panel.action.IOS_GUEST_HOST" />
+            </intent-filter>
+        </service>
     </application>
 </manifest>
