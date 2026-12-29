@@ -26,7 +26,7 @@ final class CallControl {
 
     /** A ringing call may be answered when nothing is up and the permission is held. */
     static boolean mayAnswer(boolean ringing, boolean inCall, boolean allowed) {
-        return ringing && !inCall && allowed;
+        return ringing && allowed;
     }
 
     /** Ending asks the same permission: Telecom answers a call nobody may end with a security error. */
@@ -42,6 +42,7 @@ final class CallControl {
     static final String REFUSED_SECURITY = "security";
     static final String REFUSED_ACCOUNT = "no-account";
     static final String REFUSED_STATE = "no-call";
+    static final String REFUSED_DIALER_ONLY = "dialer-only";
 
     private static final int MAX_NUMBER = 24;
 
@@ -123,6 +124,7 @@ final class CallControl {
             case REFUSED_TELECOM: return "خدمة الاتصال في النظام غير متاحة";
             case REFUSED_SECURITY: return "النظام رفض المكالمة";
             case REFUSED_ACCOUNT: return "لا يوجد حساب اتصال (PhoneAccount) في النظام";
+            case REFUSED_DIALER_ONLY: return "فُتحت لوحة الاتصال؛ اضغط اتصال لبدء المكالمة";
             default: return "لا توجد مكالمة للرد عليها أو إنهائها";
         }
     }
@@ -175,7 +177,7 @@ final class CallControl {
             try {
                 c.startActivity(new Intent(Intent.ACTION_DIAL, Uri.fromParts("tel", digits, null))
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
-                return "";
+                return REFUSED_DIALER_ONLY;
             } catch (RuntimeException none) {
                 return REFUSED_TELECOM;
             }
@@ -191,30 +193,47 @@ final class CallControl {
         return (TelecomManager) c.getSystemService(Context.TELECOM_SERVICE);
     }
 
-    /** Answers the ringing call, or does nothing: true when Telecom was asked. */
-    static boolean answer(Context c) {
+    /** Returns the precise reason an answer was refused, or empty when Telecom was asked. */
+    static String answerRefusal(Context c) {
         TelecomManager t = telecom(c);
-        if (t == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return false;
-        boolean inCall = t.isInCall();
-        if (!mayAnswer(true, inCall, allowed(c))) return false;
+        if (t == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return REFUSED_TELECOM;
+        if (!allowed(c)) return REFUSED_PERMISSION;
+        TelephonyManager tm = (TelephonyManager) c.getSystemService(Context.TELEPHONY_SERVICE);
+        boolean ringing = tm != null && tm.getCallState() == TelephonyManager.CALL_STATE_RINGING;
+        if (!mayAnswer(ringing, t.isInCall(), true)) return REFUSED_STATE;
         try {
             t.acceptRingingCall();
-            return true;
+            return "";
         } catch (SecurityException e) {
-            return false;
+            return REFUSED_SECURITY;
+        } catch (RuntimeException e) {
+            return REFUSED_TELECOM;
         }
     }
 
-    /** Ends the call that is up, or does nothing: true when Telecom was asked. */
-    static boolean hangUp(Context c) {
+    /** Boolean compatibility wrapper used by the floating call panel. */
+    static boolean answer(Context c) {
+        return answerRefusal(c).isEmpty();
+    }
+
+    /** Returns the precise reason an end request was refused, or empty when Telecom was asked. */
+    static String hangUpRefusal(Context c) {
         TelecomManager t = telecom(c);
-        if (t == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return false;
-        if (!mayHangUp(t.isInCall(), allowed(c))) return false;
+        if (t == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return REFUSED_TELECOM;
+        if (!allowed(c)) return REFUSED_PERMISSION;
+        if (!mayHangUp(t.isInCall(), true)) return REFUSED_STATE;
         try {
             t.endCall();
-            return true;
+            return "";
         } catch (SecurityException e) {
-            return false;
+            return REFUSED_SECURITY;
+        } catch (RuntimeException e) {
+            return REFUSED_TELECOM;
         }
+    }
+
+    /** Boolean compatibility wrapper used by the floating call panel. */
+    static boolean hangUp(Context c) {
+        return hangUpRefusal(c).isEmpty();
     }
 }

@@ -50,7 +50,7 @@ class CallContract(unittest.TestCase):
         for key in ('json.put("uuid"', 'json.put("ok"', 'json.put("reason"'):
             self.assertIn(key, CALL_LINK)
         self.assertIn("MSG_CALL_RESULT", CALL_LINK)
-        for reason in ("no-number", "permission", "no-sim", "no-account", "no-telecom", "security"):
+        for reason in ("no-number", "permission", "no-sim", "no-account", "no-telecom", "security", "dialer-only"):
             self.assertIn('"%s"' % reason, PROTOCOL)
             self.assertIn(reason, CONTROL)
 
@@ -82,6 +82,7 @@ class CallContract(unittest.TestCase):
         self.assertIn("Manifest.permission.CALL_PHONE", CONTROL)
         self.assertIn("CallLink.ask(this)", MAIN)
         self.assertIn("CallLink.start(this)", MAIN)
+        self.assertIn("CallLink.stop();", MAIN)
         self.assertIn("CallLink.REQUEST", MAIN)
 
     def test_a_dial_is_refused_before_telecom_is_told_anything(self):

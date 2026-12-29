@@ -93,21 +93,17 @@ bool idroid_telephony_call_end(const char *uuid) {
   return send_call(IDTL_MSG_CALL_END, uuid, NULL);
 }
 
-// A tiny reader for the two frames the host sends: {"uuid":"..","ok":true,"reason":".."} and
-// {"state":"ringing","number":"..","incoming":true}. One level, string and bool only.
-static bool json_string(const char *json, const char *key, char *out, size_t size) {
-  char pattern[48];
-  snprintf(pattern, sizeof(pattern), "\"%s\":\"", key);
-  const char *at = strstr(json, pattern);
-  if (at == NULL) return false;
-  at += strlen(pattern);
-  size_t o = 0;
-  while (*at && *at != '"' && o + 1 < size) {
-    if (*at == '\\' && at[1]) ++at;
-    out[o++] = *at++;
-  }
-  out[o] = '\0';
-  return true;
+// Parse call frames as JSON so escaped strings and boolean values are interpreted correctly.
+static NSDictionary *call_json_object(const char *json, uint32_t length) {
+  if (json == NULL || length == 0) return nil;
+  NSData *data = [NSData dataWithBytes:json length:length];
+  id object = [NSJSONSerialization JSONObjectWithData:data options:0 error:nil];
+  return [object isKindOfClass:[NSDictionary class]] ? (NSDictionary *)object : nil;
+}
+
+static NSString *call_json_string(NSDictionary *object, NSString *key) {
+  id value = object[key];
+  return [value isKindOfClass:[NSString class]] ? (NSString *)value : @"";
 }
 
 void idroid_ct_call_handle_frame(uint16_t type, uint16_t flags, const uint8_t *payload, uint32_t length) {
@@ -118,28 +114,31 @@ void idroid_ct_call_handle_frame(uint16_t type, uint16_t flags, const uint8_t *p
   memcpy(json, payload, copy);
   json[copy] = '\0';
 
+  NSDictionary *record = call_json_object(json, copy);
+  if (record == nil) {
+    NSLog(@"idroid-call: ignored malformed call frame type=0x%04x", type);
+    return;
+  }
   if (type == IDTL_MSG_CALL_RESULT) {
-    char uuid[64] = "";
-    char reason[32] = "";
-    json_string(json, "uuid", uuid, sizeof(uuid));
-    json_string(json, "reason", reason, sizeof(reason));
-    bool ok = strstr(json, "\"ok\":true") != NULL;
+    NSString *uuid = call_json_string(record, @"uuid");
+    NSString *reason = call_json_string(record, @"reason");
+    id okValue = record[@"ok"];
+    bool ok = [okValue respondsToSelector:@selector(boolValue)] && [okValue boolValue];
     pthread_mutex_lock(&gCallLock);
-    strlcpy(gCallReason, reason, sizeof(gCallReason));
+    strlcpy(gCallReason, reason.UTF8String ?: "", sizeof(gCallReason));
     pthread_mutex_unlock(&gCallLock);
-    NSLog(@"idroid-call: result uuid=%s ok=%d reason=%s", uuid, ok ? 1 : 0, reason);
+    NSLog(@"idroid-call: result uuid=%s ok=%d reason=%s",
+          uuid.UTF8String ?: "", ok ? 1 : 0, reason.UTF8String ?: "");
   } else if (type == IDTL_MSG_CALL_STATE) {
-    char state[16] = "";
-    char number[64] = "";
-    json_string(json, "state", state, sizeof(state));
-    json_string(json, "number", number, sizeof(number));
+    NSString *state = call_json_string(record, @"state");
+    NSString *number = call_json_string(record, @"number");
     pthread_mutex_lock(&gCallLock);
-    strlcpy(gCallState, state, sizeof(gCallState));
-    strlcpy(gCallNumber, number, sizeof(gCallNumber));
+    strlcpy(gCallState, state.UTF8String ?: "", sizeof(gCallState));
+    strlcpy(gCallNumber, number.UTF8String ?: "", sizeof(gCallNumber));
     pthread_mutex_unlock(&gCallLock);
-    // The state is the evidence; the number is somebody's number, and a log is read by whoever
-    // has the device next.
-    NSLog(@"idroid-call: state=%s number=%s", state, number[0] != '\0' ? "known" : "none");
+    // Do not expose the subscriber's number in device logs.
+    NSLog(@"idroid-call: state=%s number=%s", state.UTF8String ?: "",
+          number.length ? "known" : "none");
   }
 }
 
